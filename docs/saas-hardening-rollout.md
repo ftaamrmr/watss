@@ -23,3 +23,11 @@ No real secrets or external database are required. The script only creates an in
 - Validate real Meta API webhook signatures, message sends, templates, and AI handoff using test credentials; verify delivery retries and number onboarding. Do not enable billing until provider signature, price/plan mapping, retry and period handling are tested.
 - Verify the applicable repository/upstream license and distribution obligations before selling. Complete Salla partner app OAuth, signed webhooks, scoped order/product APIs, and tenant-specific encrypted secrets. These integrations are separate from this security patch.
 - Retain an explicit rollback plan and staging test evidence; production has not been changed by this pull request.
+
+## Additional rollout requirements carried forward
+
+- Deploy migrations and matching application together in a maintenance window: the old app cannot use the new AI slot RPC or private attachments. Back up both database and Storage.
+- Test expired trial restart, cancellation, AI human takeover, simultaneous inbound messages, quota exhaustion and every workspace role on real staging.
+- Test images, audio, videos, documents and external media; signed links must be reachable by Meta. Old attachment references from changed Storage origins may need migration; cached public copies cannot be revoked by RLS alone. Flow-media remains public for deliberately shared reusable assets only. Do not make customer chat media public as a rollback.
+- A single WhatsApp number per account is advertised until multi-number schema and UI support exist; no prices changed. Meta Embedded Signup and Coexistence remain separate work.
+- Future billing adapter must verify amounts/currency and securely bind provider subscriptions to checkout/account, test renewals, expiry, refunds, ordering and reconciliation. Historical journals are not reconciled automatically.
