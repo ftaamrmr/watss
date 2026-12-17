@@ -7,7 +7,7 @@
 -- 4. BILLING EVENTS (provider webhook journal)
 -- ============================================================
 CREATE TABLE IF NOT EXISTS billing_events (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   provider TEXT NOT NULL,
   event_id TEXT NOT NULL,
   event_type TEXT NOT NULL,

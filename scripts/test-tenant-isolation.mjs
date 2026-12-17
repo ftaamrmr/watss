@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url'
 const db = await PGlite.create({extensions:{vector,uuid_ossp}})
 await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
-CREATE SCHEMA auth; CREATE SCHEMA storage;
+CREATE SCHEMA auth; CREATE SCHEMA storage; CREATE SCHEMA extensions;
+CREATE EXTENSION "uuid-ossp" WITH SCHEMA extensions;
+CREATE EXTENSION vector WITH SCHEMA extensions;
+SET search_path = public;
 CREATE TABLE auth.users(id uuid PRIMARY KEY, email text, raw_user_meta_data jsonb DEFAULT '{}');
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
 CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -20,16 +23,18 @@ GRANT ALL ON ALL TABLES IN SCHEMA storage TO anon,authenticated,service_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon,authenticated,service_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon,authenticated,service_role;
 `)
-const dir = process.argv[2] ?? fileURLToPath(new URL('../supabase/migrations', import.meta.url))
-for(const f of readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()){
-  try {await db.exec(readFileSync(dir+'/'+f,'utf8')); console.log('PASS',f)}
-  catch(e){console.error('FAIL',f,e.message,e.code,e.detail);process.exit(1)}
-}
-import assert from 'node:assert/strict'
+// Mirror a project with two existing auth users before the app schema exists.
 const u1='11111111-1111-4111-8111-111111111111'
 const u2='22222222-2222-4222-8222-222222222222'
 const u3='33333333-3333-4333-8333-333333333333'
-await db.query("INSERT INTO auth.users(id,email) VALUES ($1,'first@example.invalid'),($2,'second@example.invalid'),($3,'third@example.invalid')",[u1,u2,u3])
+await db.query("INSERT INTO auth.users(id,email) VALUES ($1,'first@example.invalid'),($2,'second@example.invalid')",[u1,u2])
+const dir = process.argv[2] ?? fileURLToPath(new URL('../supabase/migrations', import.meta.url))
+for(const f of readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()){
+  try {await db.exec('SET search_path = public'); await db.exec(readFileSync(dir+'/'+f,'utf8')); console.log('PASS',f)}
+  catch(e){console.error('FAIL',f,e.message,e.code,e.detail);process.exit(1)}
+}
+import assert from 'node:assert/strict'
+await db.query("INSERT INTO auth.users(id,email) VALUES ($1,'third@example.invalid')",[u3])
 const {rows:profiles}=await db.query('SELECT user_id,account_id FROM profiles ORDER BY user_id')
 assert.equal(profiles.length,3)
 const a=profiles[0].account_id,b=profiles[1].account_id
@@ -40,6 +45,10 @@ const [{id:c1},{id:c2}]=await q("INSERT INTO contacts(account_id,user_id,phone) 
 const [{id:thread}]=await q("INSERT INTO conversations(account_id,user_id,contact_id) VALUES ($1,$2,$3) RETURNING id",[a,u1,c1])
 const [{id:d1},{id:d2}]=await q("INSERT INTO ai_knowledge_documents(account_id,title,content) VALUES ($1,'A','alpha'),($2,'B','beta') RETURNING id",[a,b])
 await q("INSERT INTO ai_knowledge_chunks(account_id,document_id,content) VALUES ($1,$2,'alpha'),($3,$4,'beta')",[a,d1,b,d2])
+
+const emb = '[' + Array.from({length:1536},(_,i)=>i===0?1:0).join(',') + ']'
+await q('UPDATE ai_knowledge_chunks SET embedding=$1 WHERE document_id=$2',[emb,d1])
+await q('UPDATE ai_knowledge_chunks SET embedding=$1 WHERE document_id=$2',[emb,d2])
 await q("INSERT INTO storage.objects(bucket_id,name) VALUES ('chat-media',$1),('chat-media',$2)",['account-'+a+'/one','account-'+b+'/two'])
 await as('authenticated',u1)
 await check('contact RLS',async()=>assert.deepEqual(await q('SELECT phone FROM contacts'),[{phone:'100'}]))
@@ -52,6 +61,7 @@ await check('cross-tenant conversation link denied',async()=>assert.rejects(q("I
 await check('cross-tenant contact note denied',async()=>assert.rejects(q("INSERT INTO contact_notes(account_id,user_id,contact_id,note_text) VALUES ($1,$2,$3,'bad')",[a,u1,c2]),{code:'23503'}))
 await check('cross-tenant knowledge link denied',async()=>assert.rejects(q("INSERT INTO ai_knowledge_chunks(account_id,document_id,content) VALUES ($1,$2,'bad')",[a,d2]),{code:'23503'}))
 await check('knowledge RPC isolation',async()=>{assert.equal((await q("SELECT * FROM match_ai_knowledge_fts($1,'alpha',5)",[a])).length,1);assert.equal((await q("SELECT * FROM match_ai_knowledge_fts($1,'beta',5)",[b])).length,0)})
+await check('semantic vector RPC isolation with extension in extensions schema',async()=>{assert.equal((await q('SELECT * FROM match_ai_knowledge_semantic($1,$2,5)',[a,emb])).length,1);assert.equal((await q('SELECT * FROM match_ai_knowledge_semantic($1,$2,5)',[b,emb])).length,0)})
 await check('entitlements RPC isolation',async()=>assert.rejects(q('SELECT get_entitlements($1)',[b]),{code:'42501'}))
 await check('private media metadata isolation',async()=>assert.deepEqual(await q("SELECT name FROM storage.objects WHERE bucket_id='chat-media'"),[{name:'account-'+a+'/one'}]))
 await check('usage, trial, AI and billing RPCs blocked for authenticated',async()=>{

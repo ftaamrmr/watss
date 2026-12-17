@@ -7,7 +7,7 @@
 -- 1. PLANS
 -- ============================================================
 CREATE TABLE IF NOT EXISTS plans (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   code TEXT NOT NULL UNIQUE,
   name_ar TEXT NOT NULL,
   name_en TEXT NOT NULL,

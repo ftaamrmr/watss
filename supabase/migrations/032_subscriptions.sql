@@ -7,7 +7,7 @@
 -- 2. SUBSCRIPTIONS
 -- ============================================================
 CREATE TABLE IF NOT EXISTS subscriptions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   plan_id UUID NOT NULL REFERENCES plans(id) ON DELETE RESTRICT,
   status TEXT NOT NULL DEFAULT 'trialing'

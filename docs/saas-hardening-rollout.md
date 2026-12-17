@@ -31,3 +31,9 @@ No real secrets or external database are required. The script only creates an in
 - Test images, audio, videos, documents and external media; signed links must be reachable by Meta. Old attachment references from changed Storage origins may need migration; cached public copies cannot be revoked by RLS alone. Flow-media remains public for deliberately shared reusable assets only. Do not make customer chat media public as a rollback.
 - A single WhatsApp number per account is advertised until multi-number schema and UI support exist; no prices changed. Meta Embedded Signup and Coexistence remain separate work.
 - Future billing adapter must verify amounts/currency and securely bind provider subscriptions to checkout/account, test renewals, expiry, refunds, ordering and reconciliation. Historical journals are not reconciled automatically.
+
+## Hosted Supabase extension compatibility (follow-up)
+
+A real CLI push stopped at migration 001 with SQLSTATE 42883 (`uuid_generate_v4` not found). Fresh-install SQL now uses the built-in `pg_catalog.gen_random_uuid()` instead of relying on the uuid-ossp extension search path. Migration 030 installs vector in `extensions` when absent, supports existing vector in public or extensions, and migration 042 fixes the semantic RPC search path for already migrated databases. Existing UUID defaults in previously migrated databases remain unchanged. Do not repair historical migration records or reset a database merely to retry this change.
+
+The revised disposable PGlite harness preinstalls uuid-ossp and vector in `extensions`, resets the migration search path to public, and creates two auth users before applying the schema. All 42 migrations and 26 security/compatibility checks passed, including semantic vector retrieval and tenant isolation. Real hosted CLI retry still needs verification. For previously applied migrations Supabase tracks migration versions, not these changed SQL definitions; 042 is additive.
