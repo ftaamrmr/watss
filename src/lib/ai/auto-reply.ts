@@ -70,6 +70,8 @@ export async function dispatchInboundToAiReply(
       .from('conversations')
       .select('assigned_agent_id, ai_autoreply_disabled, ai_reply_count')
       .eq('id', conversationId)
+      .eq('account_id', accountId)
+      .eq('contact_id', contactId)
       .maybeSingle()
     if (convErr || !conv) return
     if (conv.assigned_agent_id) return // a human owns this thread
@@ -118,6 +120,7 @@ export async function dispatchInboundToAiReply(
         .from('conversations')
         .update({ ai_autoreply_disabled: true })
         .eq('id', conversationId)
+        .eq('account_id', accountId)
       return
     }
 
@@ -129,6 +132,7 @@ export async function dispatchInboundToAiReply(
     const { data: claimed, error: claimErr } = await db.rpc(
       'claim_ai_reply_slot',
       {
+        target_account_id: accountId,
         conversation_id: conversationId,
         max_replies: config.autoReplyMaxPerConversation,
       },

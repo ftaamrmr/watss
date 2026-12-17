@@ -48,6 +48,18 @@ export async function GET(
       )
     }
 
+    // A Meta media ID is not proof that it belongs to this workspace.
+    const { data: ownedMedia, error: ownedError } = await supabase
+      .from('messages')
+      .select('id, conversations!inner(account_id)')
+      .eq('media_url', `/api/whatsapp/media/${mediaId}`)
+      .eq('conversations.account_id', accountId)
+      .limit(1)
+      .maybeSingle()
+    if (ownedError || !ownedMedia) {
+      return NextResponse.json({ error: 'Media not found' }, { status: 404 })
+    }
+
     // Fetch and decrypt WhatsApp config
     const { data: config, error: configError } = await supabase
       .from('whatsapp_config')
@@ -77,7 +89,8 @@ export async function GET(
       status: 200,
       headers: {
         'Content-Type': contentType || mediaInfo.mimeType || 'application/octet-stream',
-        'Cache-Control': 'public, max-age=86400',
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
       },
     })
   } catch (error) {

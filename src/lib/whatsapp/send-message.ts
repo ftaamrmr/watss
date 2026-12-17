@@ -20,6 +20,7 @@
 // ============================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { CHAT_MEDIA_BUCKET, chatMediaReference, getChatMediaPath, isOwnedChatMediaPath } from '@/lib/storage/chat-media';
 
 import {
   sendTextMessage,
@@ -301,6 +302,27 @@ export async function sendMessageToConversation(
     templateRow = data ?? null;
   }
 
+  let outboundMediaUrl = mediaUrl;
+  let savedMediaUrl = mediaUrl;
+  if (isMediaKind && mediaUrl) {
+    const path = getChatMediaPath(mediaUrl);
+    if (path) {
+      if (!isOwnedChatMediaPath(path, accountId)) {
+        throw new SendMessageError('not_found', 'Media not found', 404);
+      }
+      // Only Meta receives the short-lived credential; the database
+      // stores the stable account-checked reference.
+      const { data, error } = await db.storage.from(CHAT_MEDIA_BUCKET).createSignedUrl(path, 3600);
+      if (error || !data?.signedUrl) {
+        throw new SendMessageError('not_found', 'Media not found', 404);
+      }
+      outboundMediaUrl = data.signedUrl;
+      savedMediaUrl = chatMediaReference(path);
+    } else if (!mediaUrl.startsWith('https://')) {
+      throw new SendMessageError('bad_request', 'Invalid media URL', 400);
+    }
+  }
+
   const attempt = async (phone: string): Promise<string> => {
     if (messageType === 'template') {
       const result = await sendTemplateMessage({
@@ -322,7 +344,7 @@ export async function sendMessageToConversation(
         accessToken,
         to: phone,
         kind: messageType as MediaKind,
-        link: mediaUrl!,
+        link: outboundMediaUrl!,
         caption: contentText || undefined,
         filename: filename || undefined,
         contextMessageId,
@@ -393,7 +415,7 @@ export async function sendMessageToConversation(
       sender_type: 'agent',
       content_type: messageType,
       content_text: contentText || null,
-      media_url: mediaUrl || null,
+      media_url: savedMediaUrl || null,
       template_name: templateName || null,
       message_id: waMessageId,
       status: 'sent',
