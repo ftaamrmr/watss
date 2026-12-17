@@ -1,16 +1,25 @@
-# SaaS hardening — staging checklist
+# SaaS security hardening — staging and release gate
 
-Base: feat/multitenant-saas. This is a code-only change; no production database, Meta account, or Coolify deployment was changed.
+## Verification performed 2026-12-17
 
-## Before merge or deployment
-- Run npm ci, lint, typecheck, unit tests, build on this branch; CI is expanded to the SaaS/fix branches.
-- Back up database and Storage. Run migrations 038–040 **on a staging Supabase project first** with matching application version; old application code cannot use the new AI slot RPC or private files. Deploy migration/app together during a maintenance window.
-- Verify anonymous role cannot execute billing, trial, AI claim, or quota mutations; use two genuine test workspaces and each role to check database/RPC, inbox attachments, and knowledge access. Test account signup and one-time trial expiry/cancellation; confirm an expired workspace cannot restart its trial. Verify AI human takeover/parallel inbound and quota exhaustion.
-- Test images, audio, videos, documents, existing chat-media references, external media, and live Meta sends. Chat uploads use stable authenticated references and short-lived signed links; signed links from Supabase must be publicly reachable by Meta. Older attachments from a changed Storage origin may need manual URL migration. Clear any CDN/cache of old public customer files; existing cached copies cannot be revoked by a database policy alone.
-- Flow-media remains public for deliberately shared reusable assets. Do not store customer documents there.
-- Plans now advertise one WhatsApp number until the schema and UI genuinely support multiple. Prices were not changed.
-- Billing is still disabled until a genuine provider adapter is implemented. The atomic RPC requires a pre-linked subscription and verified provider event time/period; the future adapter must verify amounts/currency/plan mapping, bind the provider subscription to the checkout/account securely, reconcile events and test renewals, expiry, cancellations, ordering, and refunds against provider sandbox. Do not enable payments before this work. Historical billing journals are not reconciled automatically.
-- Salla OAuth, Embedded Signup, Coexistence, and broader live end-to-end integration remain separate work. No existing production data was touched.
+On the previous hardening commit `68e20b3`, a clean dependency install, TypeScript check, Vitest (643 passing tests in 68 files), lint (zero errors, 78 warnings) and production build passed locally using Node 24 and dummy environment values. GitHub-hosted CI did not start because of an account billing lock; these are local results, not a successful Actions run.
 
-## Rollback
-Rollback code and database in coordination, using a tested backup in staging. Do not simply make customer media public again. Restrict external customer onboarding until the verified staging tests pass.
+A disposable PGlite 0.3.14 database (PostgreSQL WASM with vector and uuid-ossp) applied all 41 migrations. The regression harness emulates Supabase roles, auth.uid(), storage metadata and default grants; it does not emulate the HTTP Auth, PostgREST, Storage or Realtime services. It reproduced direct membership reassignment before migration 041. After 041, 25 labeled security and compatibility checks passed, including ordinary profile updates, authorized membership RPCs, cross-account link constraints, private chat-media metadata visibility, quota permissions and atomic billing retry behavior.
+
+To reproduce on a disposable checkout with Node and npm:
+```sh
+npm ci
+npm install --no-save --package-lock=false @electric-sql/pglite@0.3.14
+node scripts/test-tenant-isolation.mjs
+```
+No real secrets or external database are required. The script only creates an in-memory database. Do not use it as a replacement for a full Supabase staging test.
+
+## Before merge or production deployment
+
+- Resolve the GitHub Actions billing lock and re-run CI.
+- Back up a production-like staging database. Confirm migration 041's composite foreign keys do not encounter any preexisting cross-account records; stop and manually investigate if they do. Do not silently delete or reassign customer data.
+- Apply 038–041 in order on staging and deploy matching application code. Verify real PostgREST grants, owner/agent invitations, account transfers, normal profile updates, two-tenant contacts, messages and storage signed URLs. Check any old public attachment links and storage/CDN caching.
+- Audit remaining cross-table relationships (deals, broadcast recipients, tag assignments, custom values, automation and flow links), all service-role routes and all SECURITY DEFINER routines. This is not a complete penetration test.
+- Validate real Meta API webhook signatures, message sends, templates, and AI handoff using test credentials; verify delivery retries and number onboarding. Do not enable billing until provider signature, price/plan mapping, retry and period handling are tested.
+- Verify the applicable repository/upstream license and distribution obligations before selling. Complete Salla partner app OAuth, signed webhooks, scoped order/product APIs, and tenant-specific encrypted secrets. These integrations are separate from this security patch.
+- Retain an explicit rollback plan and staging test evidence; production has not been changed by this pull request.
