@@ -24,7 +24,7 @@ export async function GET() {
         .from("subscriptions")
         .select("account_id, status, trial_ends_at, current_period_end, plan_id")
         .in("account_id", accountIds.length ? accountIds : ["00000000-0000-0000-0000-000000000000"])
-        .in("status", ["trialing", "active", "past_due"]),
+        .in("status", ["trialing", "active", "past_due", "suspended"]).order("created_at", { ascending: false }),
       admin
         .from("usage_counters")
         .select("account_id, metric, used")
@@ -35,10 +35,12 @@ export async function GET() {
         .in("account_id", accountIds.length ? accountIds : ["00000000-0000-0000-0000-000000000000"]),
     ])
 
+    for (const result of [subs, usage, wa]) if (result.error) throw result.error
     const planIds = [...new Set((subs.data ?? []).map((s) => s.plan_id))]
-    const { data: plans } = planIds.length
+    const { data: plans, error: planError } = planIds.length
       ? await admin.from("plans").select("id, code, name_en, name_ar").in("id", planIds)
-      : { data: [] }
+      : { data: [], error: null }
+    if (planError) throw planError
     const planById = new Map((plans ?? []).map((p) => [p.id, p]))
 
     const rows = (accounts ?? []).map((a) => {
@@ -74,28 +76,27 @@ export async function POST(request: Request) {
     }
 
     const admin = billingAdmin()
-    const status = action === "suspend" ? "suspended" : null
+    const status = action === "suspend" ? "suspended" : "active"
 
     const { data: sub, error } = await admin
       .from("subscriptions")
       .select("id, status")
       .eq("account_id", accountId)
+      .in("status", ["trialing", "active", "past_due", "suspended"])
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle()
     if (error) throw error
     if (!sub) return NextResponse.json({ error: "Workspace has no subscription" }, { status: 404 })
 
-    if (action === "suspend") {
-      await admin.from("subscriptions").update({ status: "suspended" }).eq("id", sub.id)
-    } else {
-      // Unsuspend returns the workspace to 'active'; the lazy
-      // effective-status function still honours expired periods.
-      await admin
-        .from("subscriptions")
-        .update({ status: sub.status === "suspended" ? "active" : sub.status })
-        .eq("id", sub.id)
+    if (status === sub.status) return NextResponse.json({ ok: true })
+    if (action === "unsuspend" && sub.status !== "suspended") {
+      return NextResponse.json({ error: "Subscription is not suspended" }, { status: 409 })
     }
+    const result = await admin.from("subscriptions").update({ status })
+      .eq("id", sub.id).eq("status", sub.status).select("id").maybeSingle()
+    if (result.error) throw result.error
+    if (!result.data) return NextResponse.json({ error: "Subscription changed. Refresh and retry." }, { status: 409 })
 
     await audit({
       actorUserId: userId,
@@ -103,7 +104,7 @@ export async function POST(request: Request) {
       targetType: "account",
       targetId: accountId,
       accountId,
-      metadata: { previous_status: sub.status, new_status: status ?? "active" },
+      metadata: { previous_status: sub.status, new_status: status },
     })
 
     return NextResponse.json({ ok: true })
