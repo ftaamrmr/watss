@@ -20,6 +20,10 @@ export async function GET() {
         .eq("status", "failed"),
     ])
 
+    for (const result of [accounts, profiles, plans, subs, events]) {
+      if (result.error) throw result.error
+    }
+
     const byStatus: Record<string, number> = {}
     for (const s of subs.data ?? []) {
       byStatus[s.status] = (byStatus[s.status] ?? 0) + 1

@@ -71,8 +71,9 @@ export async function PATCH(request: Request) {
     }
 
     const admin = billingAdmin()
-    const { error } = await admin.from("plans").update(patch).eq("id", id)
+    const { data, error } = await admin.from("plans").update(patch).eq("id", id).select("id").maybeSingle()
     if (error) throw error
+    if (!data) return NextResponse.json({error:"Plan not found"},{status:404})
 
     await audit({
       actorUserId: userId,

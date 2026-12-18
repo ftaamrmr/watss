@@ -29,8 +29,10 @@ export default function AdminPage() {
         setData(null);
         return;
       }
+      if (!res.ok) throw new Error("Admin request failed");
       setData(await res.json());
     } catch {
+      setData(null);
       toast.error(t('admin_page.001'));
     } finally {
       setLoading(false);
@@ -198,7 +200,7 @@ function Workspaces({
                     {t('admin_page.018')}
                   </Button>
                 ) : (
-                  <Button size="sm" variant="destructive" onClick={() => onAction(w.id, 'suspend')}>
+                  <Button size="sm" disabled={!w.subscription} variant="destructive" onClick={() => onAction(w.id, 'suspend')}>
                     {t('admin_page.019')}
                   </Button>
                 )}
