@@ -43,16 +43,18 @@ vi.mock('./admin-client', () => ({
         return chain
       }
       // conversations
+      const query = {
+        eq: vi.fn(),
+        maybeSingle: () => Promise.resolve({ data: h.state.conv, error: null }),
+      }
+      query.eq.mockReturnValue(query)
+      const updateQuery = { eq: vi.fn() }
+      updateQuery.eq.mockReturnValue(updateQuery)
       return {
-        select: () => ({
-          eq: () => ({
-            maybeSingle: () =>
-              Promise.resolve({ data: h.state.conv, error: null }),
-          }),
-        }),
+        select: () => query,
         update: (payload: Record<string, unknown>) => {
           h.state.updatePayload = payload
-          return { eq: () => Promise.resolve({ error: null }) }
+          return updateQuery
         },
       }
     },
@@ -109,7 +111,7 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.state.rpcCalls).toEqual([
       {
         name: 'claim_ai_reply_slot',
-        args: { conversation_id: 'conv-1', max_replies: 3 },
+        args: { target_account_id: 'acct-1', conversation_id: 'conv-1', max_replies: 3 },
       },
     ])
     expect(h.engineSendText).toHaveBeenCalledWith(

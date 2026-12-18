@@ -42,7 +42,7 @@ CREATE OR REPLACE FUNCTION public.match_ai_knowledge_semantic(
   p_match_count     integer
 )
 RETURNS TABLE (id uuid, content text, distance real)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, extensions, pg_temp
 AS $$
   SELECT c.id,
          c.content,

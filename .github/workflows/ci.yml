@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/multitenant-saas, 'fix/**']
   push:
-    branches: [main]
+    branches: [main, feat/multitenant-saas, 'fix/**']
 
 # Cancel older CI runs for the same branch when a new commit arrives —
 # saves minutes when someone pushes a stack of fixes to one PR.
@@ -34,7 +34,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -49,5 +49,13 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Test tenant policies in disposable Postgres
+        run: |
+          npm ci --prefix tests/dbtest
+          npm test --prefix tests/dbtest
+
       - name: Build
         run: npm run build
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high

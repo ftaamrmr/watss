@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     const admin = billingAdmin()
     const { data: sub, error } = await admin
       .from("subscriptions")
-      .select("id, status")
+      .select("id, status, trial_ends_at, updated_at")
       .eq("account_id", accountId)
       .order("created_at", { ascending: false })
       .limit(1)
@@ -30,14 +30,20 @@ export async function POST(request: Request) {
 
     if (action === "extend_trial") {
       const days = Number(body?.trialDays)
-      if (!sub || !Number.isFinite(days) || days <= 0) {
+      if (!sub || !Number.isSafeInteger(days) || days <= 0) {
         return NextResponse.json({ error: "trialDays must be a positive number" }, { status: 400 })
       }
-      const until = new Date(Date.now() + days * 86_400_000).toISOString()
-      await admin
+      if (sub.status !== "trialing" && sub.status !== "expired") return NextResponse.json({error:"Not a trial or expired subscription"},{status:409})
+      const start = Math.max(Date.now(), Date.parse(sub.trial_ends_at ?? "") || 0)
+      const end = new Date(start + days * 86_400_000)
+      if (!Number.isFinite(end.getTime())) return NextResponse.json({error:"Invalid trial duration"},{status:400})
+      const until = end.toISOString()
+      const saved = await admin
         .from("subscriptions")
         .update({ status: "trialing", trial_ends_at: until, current_period_end: until })
-        .eq("id", sub.id)
+        .eq("id", sub.id).eq("updated_at",sub.updated_at).select("id").maybeSingle()
+      if(saved.error) throw saved.error
+      if(!saved.data)return NextResponse.json({error:"Subscription changed. Refresh and retry."},{status:409})
       await audit({
         actorUserId: userId,
         action: "admin.trial_extended",
@@ -58,8 +64,9 @@ export async function POST(request: Request) {
       Date.now() + (cycle === "yearly" ? 365 : 30) * 86_400_000,
     ).toISOString()
 
+    let savedId = sub?.id
     if (sub) {
-      await admin
+      const saved = await admin
         .from("subscriptions")
         .update({
           plan_id: planId,
@@ -70,23 +77,27 @@ export async function POST(request: Request) {
           current_period_start: new Date().toISOString(),
           current_period_end: periodEnd,
         })
-        .eq("id", sub.id)
+        .eq("id", sub.id).eq("updated_at",sub.updated_at).select("id").maybeSingle()
+      if(saved.error) throw saved.error
+      if(!saved.data)return NextResponse.json({error:"Subscription changed. Refresh and retry."},{status:409})
     } else {
-      await admin.from("subscriptions").insert({
+      const inserted = await admin.from("subscriptions").insert({
         account_id: accountId,
         plan_id: planId,
         status: "active",
         billing_cycle: cycle,
         current_period_start: new Date().toISOString(),
         current_period_end: periodEnd,
-      })
+      }).select("id").single()
+      if(inserted.error)throw inserted.error
+      savedId=inserted.data.id
     }
 
     await audit({
       actorUserId: userId,
       action: "admin.subscription_activated",
       targetType: "subscription",
-      targetId: sub?.id ?? null,
+      targetId: savedId,
       accountId,
       metadata: { plan_id: planId, billing_cycle: cycle },
     })

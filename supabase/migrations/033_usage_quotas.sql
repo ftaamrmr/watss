@@ -7,7 +7,7 @@
 -- 3. USAGE COUNTERS
 -- ============================================================
 CREATE TABLE IF NOT EXISTS usage_counters (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   metric TEXT NOT NULL,
   period_start DATE NOT NULL,

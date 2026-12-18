@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { CHAT_MEDIA_BUCKET, chatMediaReference } from "./chat-media";
 
 /**
  * Shared media-upload helper for Supabase Storage buckets that use the
@@ -52,7 +53,8 @@ export function buildMediaPath(
   // one — a bare name like "README" has no extension and falls back to
   // "bin" rather than becoming "readme".
   const hasExt = /\.[^.]+$/.test(fileName);
-  const ext = hasExt ? fileName.split(".").pop()!.toLowerCase() : "bin";
+  const rawExt = hasExt ? fileName.split(".").pop()!.toLowerCase() : "bin";
+  const ext = /^[a-z0-9]{1,16}$/.test(rawExt) ? rawExt : "bin";
   const safeBase =
     fileName
       .replace(/\.[^.]+$/, "")
@@ -62,7 +64,7 @@ export function buildMediaPath(
 }
 
 export interface UploadAccountMediaResult {
-  /** Public URL Meta can fetch at send time. */
+  /** Stable private chat reference, or public URL for flow assets. */
   publicUrl: string;
   /** Storage object path (account-scoped). */
   path: string;
@@ -104,12 +106,15 @@ export async function uploadAccountMedia(
 
   const path = buildMediaPath(profile.account_id as string, file.name);
   const { error: upErr } = await supabase.storage.from(bucket).upload(path, file, {
-    cacheControl: "3600",
+    cacheControl: bucket === CHAT_MEDIA_BUCKET ? "0" : "3600",
     upsert: false,
     contentType: file.type,
   });
   if (upErr) throw new Error(upErr.message);
 
+  if (bucket === CHAT_MEDIA_BUCKET) {
+    return { publicUrl: chatMediaReference(path), path };
+  }
   const {
     data: { publicUrl },
   } = supabase.storage.from(bucket).getPublicUrl(path);

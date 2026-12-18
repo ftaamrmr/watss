@@ -36,6 +36,10 @@ export interface VerifiedWebhook {
   providerSubscriptionId: string | null
   providerCustomerId: string | null
   status: string | null
+  /** Authoritative event timestamp and billing period from the verified provider. */
+  occurredAt?: string | null
+  periodStart?: string | null
+  periodEnd?: string | null
   /** Raw, already-verified payload for reconciliation. */
   payload: Record<string, unknown>
 }

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { cn } from "@/lib/utils";
+import { displayChatMediaUrl } from "@/lib/storage/chat-media";
 import type { Message, MessageReaction } from "@/types";
 import {
   Clock,
@@ -122,6 +123,7 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
 
 function MessageContent({ message }: { message: Message }) {
   const { t } = useT();
+  const mediaUrl = message.media_url ? displayChatMediaUrl(message.media_url) : null;
   switch (message.content_type) {
     case "text":
       return (
@@ -134,7 +136,7 @@ function MessageContent({ message }: { message: Message }) {
       return (
         <div>
           {message.media_url ? (
-            <MediaImage url={message.media_url} alt={t("inbox_message_bubble.005")} />
+            <MediaImage url={mediaUrl!} alt={t("inbox_message_bubble.005")} />
           ) : (
             <MediaUnavailable label={t("inbox_message_bubble.002")} />
           )}
@@ -151,7 +153,7 @@ function MessageContent({ message }: { message: Message }) {
         <div>
           {message.media_url ? (
             <video
-              src={message.media_url}
+              src={mediaUrl!}
               controls
               className="max-h-64 max-w-60 rounded-lg"
             />
@@ -170,7 +172,7 @@ function MessageContent({ message }: { message: Message }) {
       return (
         <div>
           {message.media_url ? (
-            <audio src={message.media_url} controls className="max-w-60" />
+            <audio src={mediaUrl!} controls className="max-w-60" />
           ) : (
             <MediaUnavailable label={t("inbox_message_bubble.004")} />
           )}
@@ -183,7 +185,7 @@ function MessageContent({ message }: { message: Message }) {
       }
       return (
         <a
-          href={message.media_url}
+          href={mediaUrl!}
           target="_blank"
           rel="noopener noreferrer"
           className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm hover:bg-muted"
