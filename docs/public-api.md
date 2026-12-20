@@ -73,6 +73,8 @@ may be reworded.
 | ------ | -------------- | ------------------------------------------------ |
 | 401    | `unauthorized` | Missing / malformed / unknown / revoked / expired key |
 | 403    | `forbidden`    | Valid key, but missing the required scope        |
+| 402    | `quota_exceeded` | Monthly plan allowance exhausted                |
+| 402    | `subscription_inactive` | Subscription does not permit writes     |
 | 429    | `rate_limited` | Per-key rate limit exceeded                      |
 | 400    | `bad_request`  | Malformed input                                  |
 | 404    | `not_found`    | No such resource                                 |
@@ -120,6 +122,10 @@ curl https://your-crm.example.com/api/v1/me \
 Send a WhatsApp message to a phone number. Scope: `messages:send`. You
 pass an **E.164 number**, not an internal id — the endpoint
 finds-or-creates the contact + conversation, then sends.
+The message allowance is reserved before attempting delivery; a failed
+send does not currently return that allowance. The public broadcast
+endpoint does not yet enforce message or broadcast quotas and is not
+ready for production use.
 
 ```bash
 curl -X POST https://your-crm.example.com/api/v1/messages \

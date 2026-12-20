@@ -1,5 +1,12 @@
 # wacrm — CRM Template for WhatsApp
 
+> **WATSS SaaS status:** This branch is an incomplete SaaS hardening
+> milestone, not a production-ready Salla app. Salla installation and
+> synchronization, durable campaign delivery, and a real payment
+> provider are not implemented. See [WATSS-ROADMAP.md](./WATSS-ROADMAP.md)
+> and [WATSS-COMPLETION-REPORT.md](./WATSS-COMPLETION-REPORT.md) before
+> deployment. The upstream documentation below describes the CRM template.
+
 > Self-hostable CRM template for WhatsApp® — shared inbox, contacts,
 > sales pipelines, broadcasts, and no-code automations. Fork it, brand
 > it, host it.
