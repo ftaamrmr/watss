@@ -1,10 +1,11 @@
 # WATSS roadmap and audit status
 
-Snapshot: 2026-12-20, based on `fix/saas-security-hardening-20261217`
-at `72633cf`. This is a preliminary risk-based audit, not a complete
-security assessment. The repository has 42 migration files (001-042);
-the disposable migration harness applied them, but each migration and
-every service-role path have not yet been individually reviewed.
+Status: continuation work on draft PR #9, based on
+`fix/saas-security-hardening-20261217`. This is a preliminary risk-based
+audit, not a complete security assessment. The repository now includes
+migrations 043-044 for durable campaign delivery and Salla foundations;
+the disposable migration harness applies the full chain, but each
+migration and every service-role path have not been individually reviewed.
 
 ## Existing or partial
 
@@ -20,13 +21,27 @@ every service-role path have not yet been individually reviewed.
   The payment provider is **disabled**, not a working gateway.
 - Dashboard sends, API single sends, flow and automation messages use
   monthly message metering; AI auto-replies use the flow sender. Public
-  API broadcasts still bypass both broadcast and message quotas. The
-  dashboard broadcast path reserves both counters separately. Metering
-  reserves before sending and does not refund failed attempts.
+  API broadcasts now reserve campaign and recipient-message quotas
+  atomically. Dashboard and public API campaign delivery is persisted
+  per recipient in a PostgreSQL queue with scheduled jobs, leases,
+  bounded retries and dead-letter handling. A cron worker sends without
+  depending on an open browser. Failed sends are not refunded and
+  delivery remains at-least-once across an ambiguous Meta timeout.
+- Marketing STOP/START keywords update contact suppression/consent.
+  Campaign sends check consent before enqueue and immediately before
+  delivery. Consent evidence quality, broader unsubscribe UX, and
+  campaign-wide operational reporting remain partial.
+- Salla OAuth, encrypted tenant tokens with refresh, merchant mapping,
+  webhook signature/idempotency handling, installation/uninstallation
+  paths, paginated initial product/customer/order sync, and an
+  integrations page are implemented as foundations. Provider scopes,
+  exact webhook signatures/event payloads, and token behavior still
+  require Salla Partner Portal and disposable-store validation. Synced
+  entities remain tenant-scoped raw JSON rather than normalized CRM
+  records; webhook updates are incremental but periodic sync is full.
 - Inbound Meta message idempotency, billing-event journal and cron
-  endpoints exist. Coverage of all event and retry scenarios is partial.
-  Rate limits are process-local. Public broadcasts use `after()`;
-  dashboard delivery depends on the client. Neither is durable.
+  endpoints exist. Rate limits remain process-local, not distributed
+  Redis limits. Coverage of all event/recovery scenarios is partial.
 - A Dockerfile and health endpoint exist. Coolify worker/Redis setup,
   production backup, restoration and rollback procedures are incomplete.
 
@@ -35,19 +50,21 @@ every service-role path have not yet been individually reviewed.
 1. Finish an independent tenant/RLS and service-role audit, including
    remaining cross-table relationships; verify two isolated merchants
    against hosted staging as described in `docs/saas-hardening-rollout.md`.
-2. Unify all message and broadcast metering, reconcile failed sends,
-   enforce consent/suppression and WhatsApp template/session rules.
-   Introduce durable, idempotent jobs, leases, retries, dead letters,
-   scheduling, recovery and shared rate limits before running campaigns.
+2. Verify consent source and suppression workflows; add refunds or
+   reconciliation for reserved-but-failed message credits, and review
+   Meta template, customer-service-window and unsubscribe requirements.
+   The durable queue does not provide exactly-once Meta delivery.
 3. Implement and verify a real payment adapter and billing reconciliation;
    decide Salla versus direct billing authority to prevent double charging.
-4. Build Salla authorization, merchant/workspace binding, encrypted
-   tenant credentials, refresh, verified webhooks, idempotent processing,
-   uninstall/deletion and least-privilege scopes against the current
-   official partner documentation and a disposable test store.
-5. Add paginated and incremental commerce synchronization, then
-   abandoned-cart recovery, order updates, consent-aware campaigns,
-   grounded AI and auditable attribution/analytics.
+4. Validate Salla scopes, OAuth responses, signatures, event names and
+   payloads in the Partner Portal and a disposable store. Add connection
+   revocation UX, explicit retention for audit metadata, and Salla billing
+   lifecycle only after confirming current APIs.
+5. Add normalized/incremental synchronization for variants, images,
+   categories, stock, shipments, tracking, abandoned carts, coupons and
+   merchant metadata. Abandoned-cart recovery, order notifications,
+   consent-aware campaign management, grounded AI and verified analytics
+   are still missing or partial.
 6. Implement and verify Meta Embedded Signup, keep manual configuration,
    and complete merchant onboarding, integrations dashboard, localization
    and accessibility/mobile testing.
@@ -57,12 +74,11 @@ every service-role path have not yet been individually reviewed.
 
 ## Salla implementation gate
 
-No Salla endpoints, scopes, signatures or connection success are claimed
-as implemented. Official references: [authorization](https://docs.salla.dev/authorization),
-[webhooks](https://docs.salla.dev/webhooks), and
-[partner portal](https://salla.partners/). Direct retrieval of the first
-two failed in this environment; verify current details and supported
-events directly before implementation. A real Salla partner app,
+Code-level foundations exist; no live Salla connection or verified
+partner approval is claimed. Implementation details and required test
+steps are in [docs/salla-integration.md](./docs/salla-integration.md).
+Official references: [Salla docs](https://docs.salla.dev/) and
+[Partner Portal](https://salla.partners/). A registered partner app,
 authorized test merchant and non-production credentials are required
 for end-to-end verification.
 

@@ -2,69 +2,115 @@
 
 ## Status
 
-**Not production ready.** This is a first hardening milestone, not
-completion of phases 0-13. The full audit, Salla integration and most
-requested product and deployment work remain open; see
-[WATSS-ROADMAP.md](./WATSS-ROADMAP.md). No deployment, production
-migration, real payment or WhatsApp campaign was performed.
+**Not production ready.** This is a hardening milestone and Salla
+integration foundation, not completion of Phases 0-13. Draft PR #9
+remains open; no production deployment, migration, payment, real
+WhatsApp campaign, or live Salla authorization was performed. See
+[WATSS-ROADMAP.md](./WATSS-ROADMAP.md) for the remaining work.
 
 ## Completed in this milestone
 
-- Flow text, media, button and list messages, including AI auto-replies,
-  and automation text/template sends now check subscription write
-  access and reserve a monthly message credit before calling Meta.
-- Public API single-message sends now reserve a monthly message credit
-  and return the existing `quota_exceeded` response when exhausted.
-- Added isolated regression tests for these paths. No new migration or
-  dependency was introduced.
+- Removed build-time Google Fonts network fetches and retained
+  Arabic/English system-font fallback stacks.
+- Added PostgreSQL-backed durable per-recipient campaign jobs, scheduled
+  execution, atomic campaign/message quota reservation, job uniqueness,
+  `SKIP LOCKED` claims, stale-lease recovery, exponential retries, and
+  dead-letter handling. Dashboard and public API campaign flows now
+  enqueue work for a cron worker; they do not depend on an open browser.
+- Added worker-time subscription and marketing-consent/suppression checks.
+  Exact STOP/START-style English and Arabic keywords update contact
+  consent state; opt-outs stop subsequent automation processing.
+- Added Salla OAuth state handling, tenant/merchant mapping, encrypted
+  token persistence and refresh, HMAC webhook verification and
+  duplicate-event tracking, initial paginated product/customer/order
+  synchronization, and an Arabic/English integrations page.
+- Added migrations 043-044 and setup/configuration documentation.
 
-Reservations count attempted sends, including failures. There is no
-refund/reconciliation and no atomic combined subscription-and-credit
-transaction. The public API broadcast quota bypass, durable delivery,
-consent and retry/idempotency work remain release blockers.
+## Partial, missing, or externally blocked
 
-## Changed files
-
-- `src/lib/flows/meta-send.ts`
-- `src/lib/automations/meta-send.ts`
-- `src/lib/flows/meta-send-quota.test.ts`
-- `src/app/api/v1/messages/route.ts`
-- `src/app/api/v1/messages/route.test.ts`
-- `docs/public-api.md`, `README.md`, `WATSS-ROADMAP.md`, this report.
+- The campaign queue is PostgreSQL-backed, **not BullMQ/Redis**. Shared
+  Redis rate limiting, a dedicated always-on worker service, queue
+  dashboards/alerting, and backup/recovery drills remain unimplemented.
+  Configure an external scheduler to call `/api/cron/broadcasts` using
+  `BROADCAST_CRON_SECRET`.
+- Delivery is at-least-once if Meta accepts a message but WATSS fails
+  before saving the result; Meta send idempotency is not available here.
+  Failed attempts are not refunded/reconciled.
+- The payment adapter remains disabled. Subscription/entitlement checks
+  are enforced, but provider checkout, verified payment lifecycle,
+  reconciliation, and Salla subscription synchronization are not complete.
+- Salla OAuth, scopes, signature format, webhook headers/event payloads,
+  and uninstall semantics have not been verified against a registered
+  partner app and disposable merchant. No external connection or approval
+  is claimed. See [docs/salla-integration.md](./docs/salla-integration.md).
+- Salla synchronization stores tenant-scoped raw JSON for products,
+  customers and orders. Normalized variants/images/categories/stock,
+  shipment and tracking data, incremental sync cursors, abandoned carts,
+  recovery campaigns, coupons, and merchant billing data are not complete.
+- Uninstall removes token values and synchronized record payloads but
+  retains connection identity and event/sync history. Confirm retention
+  requirements and provide deletion controls before marketplace review.
+- Marketing consent currently relies on exact inbound keywords and
+  stored contact state. A broader consent capture/audit UX, suppression
+  exports, and end-to-end template/session policy validation remain open.
+- Hosted Supabase RLS/service-role behavior, external provider
+  integration, browser/mobile UX, Docker, backup/restore, and deployment
+  rollback tests were not run.
 
 ## Verification
 
-All commands used local fixtures and synthetic configuration. The
-available runtime was Node 26.13.1, outside the package's Node 24 engine.
+Tests used local fixtures and synthetic build configuration; no real
+credentials were used.
 
 | Command | Result |
 | --- | --- |
-| `npm ci --ignore-scripts` | Passed; lifecycle scripts skipped. |
-| `npm ci --ignore-scripts --prefix tests/dbtest` | Passed. |
-| `npm test` | Passed: 679 tests, 73 files. No coverage percentage collected. |
 | `npm run typecheck` | Passed. |
-| `npm run lint` | Passed with 77 warnings. |
-| `npm test --prefix tests/dbtest` | Passed; disposable PGlite harness applied 42 migrations. Not hosted Supabase. |
-| `npm audit --omit=dev --audit-level=high` | Passed; zero reported vulnerabilities. |
-| `npm run build` | Failed: Google Fonts unavailable from this environment; synthetic public configuration supplied. |
+| `npm test` | Passed: 695 tests across 75 files. |
+| `npm run lint` | Passed with 77 warnings and no errors. |
+| `npm test --prefix tests/dbtest` | Passed in disposable PGlite; full migration chain including 043-044 applied and queue/RLS regression checks passed. Not hosted Supabase. |
+| `npm audit --omit=dev --audit-level=high` | Passed; zero reported production dependency vulnerabilities. |
+| `NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=synthetic-anon-key SUPABASE_SERVICE_ROLE_KEY=synthetic-service-role-key ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 APP_URL=https://example.test npm run build` | Passed. Build reported existing Next.js middleware and Edge Runtime deprecation warnings. |
+| `git diff --check` | Passed. |
 
-Docker build/health checks, live Meta/Salla sandboxes, browser/mobile
-end-to-end testing and hosted Supabase integration were not run.
-Dedicated secret-scanning, coordinated code-review and CodeQL validation
-tools were unavailable in this session.
+`npm ci` was not rerun in this continuation because dependency manifests
+were unchanged. No dedicated secret-scanning, coordinated code-review,
+or CodeQL tools were available. External Salla/Meta tests, integration
+tests against hosted services, and browser/mobile E2E were not run.
 
-## Configuration and external blockers
+## Key files
 
-No new environment variables were added. Existing examples and their
-requirements are in `.env.example`; server-side Supabase service role,
-encryption key, Meta app secret and cron secret must be supplied
-privately, never committed. Configure real operator identity and support
-contacts; current examples are placeholders. Payment provider variables
-do not make an adapter functional. No Salla configuration exists yet.
+**Changed:** `.env.example`, `README.md`, `WATSS-ROADMAP.md`,
+`docs/public-api.md`, `src/app/api/v1/broadcasts/route.ts`,
+`src/app/api/whatsapp/broadcast/route.ts`,
+`src/app/api/whatsapp/webhook/route.ts`, `src/app/globals.css`,
+`src/app/layout.tsx`, `src/components/layout/sidebar.tsx`,
+`src/hooks/use-broadcast-sending.ts`, English/Arabic translation
+resources, `src/lib/usage/index.ts`,
+`src/lib/whatsapp/broadcast-core.ts`, Salla client/callback handling,
+`tests/dbtest/test.sql`, and this report.
 
-Do not configure production or claim marketplace readiness from this
-milestone. Validate existing manual Meta configuration and a future
-Salla app against current official provider documentation with separate
-test credentials; Embedded Signup and a Salla setup guide cannot yet be
-truthfully provided. Production Coolify deployment, backups, restore
-and rollback still require an audited, tested runbook.
+**Added:** `docs/salla-integration.md`,
+`src/app/api/whatsapp/broadcast/queue/route.ts`,
+`src/app/api/cron/broadcasts/route.ts`, the Salla API routes and
+integrations page, `src/lib/salla/` client/security/tests,
+`src/lib/whatsapp/broadcast-worker.ts`,
+`src/lib/whatsapp/marketing-consent.ts` and tests, and
+`supabase/migrations/043_durable_broadcast_queue.sql` plus
+`044_salla_integration_foundation.sql`.
+
+## Required configuration and manual steps
+
+- Apply migrations 043-044 to a **disposable/staging database first**;
+  review the SQL and back up before any production migration.
+- Set the server-only Supabase service-role key, `ENCRYPTION_KEY`,
+  `APP_URL`, and `BROADCAST_CRON_SECRET` privately. Configure a scheduler
+  to invoke the cron endpoint regularly.
+- Salla test setup requires `SALLA_CLIENT_ID`, `SALLA_CLIENT_SECRET`,
+  `SALLA_OAUTH_SCOPES`, and `SALLA_WEBHOOK_SECRET`; configure callback
+  and webhook URLs in the Partner Portal and verify their exact current
+  requirements. Do not copy production credentials into tests.
+- Payment configuration alone does not activate billing: the provider
+  adapter is intentionally unavailable until implemented and verified.
+- Complete the privacy policy, terms, DPA, retention policy, and real
+  support contact. They must be reviewed by the operator; no legal
+  compliance or marketplace approval is claimed.

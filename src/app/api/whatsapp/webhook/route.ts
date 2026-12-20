@@ -11,6 +11,7 @@ import { canWrite, getEntitlements } from '@/lib/entitlements'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
+import { classifyMarketingConsentKeyword } from '@/lib/whatsapp/marketing-consent'
 import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,
@@ -712,6 +713,29 @@ async function processMessage(
   // SaaS accounting: every inbound message counts toward the account's
   // monthly usage (best-effort, never blocks the webhook ack).
   trackUsage(accountId, 'messages')
+
+  const consentKeyword = classifyMarketingConsentKeyword(contentText)
+  if (consentKeyword) {
+    const now = new Date().toISOString()
+    const consentUpdate =
+      consentKeyword === 'opt_out'
+        ? { whatsapp_opted_out_at: now }
+        : {
+            whatsapp_marketing_consent_at: now,
+            whatsapp_marketing_consent_source: 'whatsapp_keyword',
+            whatsapp_opted_out_at: null,
+          }
+    const { error: consentError } = await supabaseAdmin()
+      .from('contacts')
+      .update(consentUpdate)
+      .eq('id', contactRecord.id)
+      .eq('account_id', accountId)
+    if (consentError) {
+      console.error('[webhook] could not persist marketing consent change:', consentError.message)
+      return
+    }
+    if (consentKeyword === 'opt_out') return
+  }
 
   // SaaS gating: an expired/suspended subscription keeps RECEIVING and
   // storing messages (no data loss) but bots, flows, automations and AI
