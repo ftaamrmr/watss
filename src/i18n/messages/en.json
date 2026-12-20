@@ -1059,7 +1059,7 @@
   "integrations_salla.013": "Products",
   "integrations_salla.014": "Customers",
   "integrations_salla.015": "Orders",
-  "integrations_salla.016": "Initial sync stores products, customers, orders and abandoned carts in this workspace. Product variants and images remain in the synced product record.",
+  "integrations_salla.016": "Initial sync stores products, customers, orders, shipments and abandoned carts in this workspace. Product variants and images remain in the synced product record.",
   "integrations_salla.017": "Abandoned carts are synchronized as source records only. Do not send recovery messages until marketing consent and applicable messaging rules are verified.",
   "integrations_salla.018": "Connect and synchronize your store after installing the WATSS Partner App.",
   "integrations_salla.019": "Start synchronization",
@@ -1070,5 +1070,7 @@
   "integrations_salla.024": "Salla could not be connected. Check app configuration and try again.",
   "integrations_salla.025": "This Salla merchant is already connected to another workspace.",
   "integrations_salla.026": "No synchronization history yet.",
-  "integrations_salla.027": "Abandoned carts"
+  "integrations_salla.027": "Abandoned carts",
+  "integrations_salla.028": "Shipments",
+  "integrations_salla.029": "Retry synchronization"
 }

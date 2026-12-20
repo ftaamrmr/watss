@@ -11,6 +11,10 @@ insert into salla_sync_records(account_id,merchant_id,entity_type,external_id,da
 select account_id,'test-merchant','abandoned_cart','test-cart','{"id":"test-cart"}'::jsonb
 from profiles
 where user_id='10000000-0000-4000-8000-000000000001';
+insert into salla_sync_records(account_id,merchant_id,entity_type,external_id,data)
+select account_id,'test-merchant','shipment','test-shipment','{"id":"test-shipment"}'::jsonb
+from profiles
+where user_id='10000000-0000-4000-8000-000000000001';
 do $$
 declare u record; t text;
 begin

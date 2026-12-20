@@ -9,6 +9,7 @@ const ENTITIES = [
   { type: 'product', path: 'products', counter: 'synced_products' },
   { type: 'customer', path: 'customers', counter: 'synced_customers' },
   { type: 'order', path: 'orders', counter: 'synced_orders' },
+  { type: 'shipment', path: 'shipments', counter: 'synced_shipments' },
   {
     type: 'abandoned_cart',
     path: 'carts/abandoned',
@@ -37,7 +38,7 @@ export async function POST() {
         merchant_id: connection.merchant_id,
         status: 'running',
       })
-      .select('id, started_at')
+      .select('id')
       .single()
     if (runError || !run) throw new Error('Could not start Salla synchronization')
 
@@ -47,6 +48,7 @@ export async function POST() {
         synced_products: 0,
         synced_customers: 0,
         synced_orders: 0,
+        synced_shipments: 0,
         synced_abandoned_carts: 0,
       }
 
@@ -82,16 +84,6 @@ export async function POST() {
           }
           counts[entity.counter] += records.length
         }
-
-        const { error: deletionError } = await db
-          .from('salla_sync_records')
-          .update({ deleted_at: new Date().toISOString() })
-          .eq('account_id', account.accountId)
-          .eq('merchant_id', connection.merchant_id)
-          .eq('entity_type', entity.type)
-          .is('deleted_at', null)
-          .lt('synced_at', run.started_at)
-        if (deletionError) throw new Error(`Could not reconcile deleted Salla ${entity.type} records`)
       }
 
       const finishedAt = new Date().toISOString()

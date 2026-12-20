@@ -2,6 +2,7 @@ export type SallaSyncEntity =
   | 'product'
   | 'customer'
   | 'order'
+  | 'shipment'
   | 'abandoned_cart'
 
 export function sallaSyncEntityFromWebhook(
@@ -14,7 +15,8 @@ export function sallaSyncEntityFromWebhook(
   if (
     entity === 'product' ||
     entity === 'customer' ||
-    entity === 'order'
+    entity === 'order' ||
+    entity === 'shipment'
   ) {
     return entity
   }

@@ -13,6 +13,7 @@ describe('Salla sync webhook entity mapping', () => {
     expect(sallaSyncEntityFromWebhook('product.updated')).toBe('product')
     expect(sallaSyncEntityFromWebhook('customer.created')).toBe('customer')
     expect(sallaSyncEntityFromWebhook('order.updated')).toBe('order')
+    expect(sallaSyncEntityFromWebhook('shipment.updated')).toBe('shipment')
   })
 
   it('ignores events that do not represent synchronized records', () => {

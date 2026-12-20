@@ -9,6 +9,7 @@ const REQUIRED_SCOPES = [
   'customers.read',
   'orders.read',
   'carts.read',
+  'shipping.read',
 ]
 
 export async function POST() {
@@ -26,7 +27,7 @@ export async function POST() {
     }
     if (REQUIRED_SCOPES.some((scope) => !scopes.includes(scope))) {
       return NextResponse.json(
-        { error: 'Configure offline_access, products.read, customers.read, orders.read and carts.read in the Salla Partner Portal and SALLA_OAUTH_SCOPES.' },
+        { error: 'Configure offline_access, products.read, customers.read, orders.read, carts.read and shipping.read in the Salla Partner Portal and SALLA_OAUTH_SCOPES.' },
         { status: 503 },
       )
     }

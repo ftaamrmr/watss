@@ -27,18 +27,28 @@ WhatsApp campaign, or live Salla authorization was performed. See
   scope and `abandoned.cart` webhook), and an Arabic/English integrations
   page. Migration 045 adds the abandoned-cart record type and sync count.
 - Added migrations 043-045 and setup/configuration documentation.
+- Added raw shipment synchronization and shipment webhook mapping using
+  Salla's documented `shipping.read` scope, stricter pagination validation,
+  and Arabic/English shipment counts and sync retry/error controls.
+  Migration 046 adds shipment records. Full sync no longer marks missing
+  records deleted: pagination is not a consistent snapshot.
 
 ## Partial, missing, or externally blocked
 
 - The campaign queue is PostgreSQL-backed, **not BullMQ/Redis**. Shared
-  Redis rate limiting, a dedicated always-on BullMQ worker service, queue
-  dashboards/alerting, and backup/recovery drills remain unimplemented.
+  rate limiting, queue dashboards/alerting, and backup/recovery drills
+  remain unimplemented. PostgreSQL may be retained, but its reliability
+  must be proven before production.
   Configure an external scheduler to call `/api/cron/broadcasts` using
-  `BROADCAST_CRON_SECRET`. Migration 045 is forward-only and must be
-  applied with 043-044 before using abandoned-cart sync.
+  `BROADCAST_CRON_SECRET`. Apply migrations 043-046 before using sync.
 - Delivery is at-least-once if Meta accepts a message but WATSS fails
   before saving the result; Meta send idempotency is not available here.
-  Failed attempts are not refunded/reconciled.
+  A recovered stale lease is not fenced against its prior worker; jobs
+  are claimed as a batch and processed serially, so a slow batch may
+  outlive its lease. Failed attempts are not refunded/reconciled.
+  Concurrent-worker, lease-expiry, retry and idempotency tests against
+  real PostgreSQL remain required; the disposable PGlite test is not a
+  concurrency test. The queue is not yet demonstrated production-ready.
 - The payment adapter remains disabled. Subscription/entitlement checks
   are enforced, but provider checkout, verified payment lifecycle,
   reconciliation, and Salla subscription synchronization are not complete.
@@ -49,10 +59,14 @@ WhatsApp campaign, or live Salla authorization was performed. See
   docs, but no external connection or approval is claimed. See
   [docs/salla-integration.md](./docs/salla-integration.md).
 - Salla synchronization stores tenant-scoped raw JSON for products,
-  customers, orders and abandoned carts. Normalized
-  variants/images/categories/stock, shipment and tracking data,
+  customers, orders, shipments and abandoned carts. Normalized
+  variants/images/categories/stock and shipment tracking,
   incremental sync cursors, recovery campaigns, coupons, and merchant
   billing data are not complete.
+- Automated order notifications and the abandoned-cart recovery workflow
+  (schedules, recovery links, coupons, purchase cancellation, opt-out,
+  deduplication and attribution) are not implemented. Do not send real
+  messages using this foundation.
 - Uninstall removes token values and synchronized record payloads but
   retains connection identity and event/sync history. Confirm retention
   requirements and provide deletion controls before marketplace review.
@@ -71,16 +85,15 @@ credentials were used.
 | Command | Result |
 | --- | --- |
 | `npm run typecheck` | Passed. |
-| `npm test` | Passed: 698 tests across 76 files. |
+| `npm test` | Passed under Node 24.24.0: 705 tests across 77 files. OAuth tests use mocked responses, not a live Salla app. |
 | `npm run lint` | Passed with 77 warnings and no errors. |
-| `npm test --prefix tests/dbtest` | Passed in disposable PGlite; full migration chain through 045 applied, including tenant/RLS, quota, queue/dead-letter, and abandoned-cart checks. Not hosted Supabase. |
+| `npm test --prefix tests/dbtest` | Passed under Node 24.24.0 in disposable PGlite; migration chain through 046 applied, including tenant/RLS, quota, queue/dead-letter, cart and shipment record checks. Not hosted Supabase or concurrent workers. |
 | `npm audit --omit=dev --audit-level=high` | Passed; zero reported production dependency vulnerabilities. |
 | `NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=synthetic-anon-key SUPABASE_SERVICE_ROLE_KEY=synthetic-service-role-key ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 APP_URL=https://example.test npm run build` | Passed. Build reported existing Next.js middleware and Edge Runtime deprecation warnings. |
 | `git diff --check` | Passed. |
 
-Checks ran with Node 26.13.1 although the repository requires Node 24.
-The standalone database test initially needed its package install;
-`npm ci --prefix tests/dbtest` was then run and the database suite passed.
+The regression, typecheck, lint, database, audit and build checks above
+were repeated using Node 24.24.0 via `npm exec --package=node@24`.
 No dedicated local secret-scanning, coordinated code-review, or CodeQL
 tool was available. External Salla/Meta tests, payment-provider tests
 against a sandbox, hosted-service integration tests, and browser/mobile
@@ -106,11 +119,13 @@ integrations page, `src/lib/salla/` client/security/tests,
 `src/lib/whatsapp/marketing-consent.ts` and tests, and
 `supabase/migrations/043_durable_broadcast_queue.sql` plus
 `044_salla_integration_foundation.sql`. Continuation adds
-`045_salla_abandoned_cart_sync.sql` and Salla webhook-event mapping tests.
+`045_salla_abandoned_cart_sync.sql` and Salla webhook-event mapping tests;
+the latest continuation adds `046_salla_shipment_sync.sql` and Salla
+pagination/OAuth fixture tests.
 
 ## Required configuration and manual steps
 
-- Apply migrations 043-045 to a **disposable/staging database first**;
+- Apply migrations 043-046 to a **disposable/staging database first**;
   review the SQL and back up before any production migration.
 - Set the server-only Supabase service-role key, `ENCRYPTION_KEY`,
   `APP_URL`, and `BROADCAST_CRON_SECRET` privately. Configure a scheduler

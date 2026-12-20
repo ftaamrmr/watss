@@ -2,8 +2,8 @@
 
 The repository includes an initial Salla OAuth connection, encrypted
 tenant-specific tokens, token refresh, signed webhook handling, and
-paginated synchronization of products, customers, orders, and abandoned
-carts. This is
+paginated synchronization of products, customers, orders, shipments,
+and abandoned carts. This is
 not a marketplace-ready integration. No live merchant, partner
 approval, or production connection has been verified.
 
@@ -15,16 +15,18 @@ approval, or production connection has been verified.
    `APP_URL` to that same origin, without a trailing slash.
 3. Configure only the scopes required by the enabled read operations:
    `offline_access`, `products.read`, `customers.read`, `orders.read`,
-   and `carts.read`.
+   `carts.read`, and `shipping.read`.
    Confirm the current scope names and dependencies in Salla's official
    documentation and partner portal before requesting merchant consent.
+   Existing connections need authorization for the additional
+   `shipping.read` scope before shipment sync can succeed.
 4. Configure the OAuth client credentials and webhook signing secret
    privately in the deployment environment. Do not commit credentials:
 
    ```dotenv
    SALLA_CLIENT_ID=
    SALLA_CLIENT_SECRET=
-   SALLA_OAUTH_SCOPES=offline_access products.read customers.read orders.read carts.read
+   SALLA_OAUTH_SCOPES=offline_access products.read customers.read orders.read carts.read shipping.read
    SALLA_WEBHOOK_SECRET=
    APP_URL=https://<test-host>
    ```
@@ -36,7 +38,7 @@ approval, or production connection has been verified.
    signature format, header names, required response behavior, and
    supported event names against the current Salla documentation before
    enabling webhooks.
-6. Apply migrations 043-045 through the repository's normal
+6. Apply migrations 043-046 through the repository's normal
    forward-only migration process on a disposable test database first.
    The integration page is **Integrations → Salla**; only workspace
    owners and admins can connect or synchronize.
@@ -52,14 +54,18 @@ approval, or production connection has been verified.
 - Webhook events are deduplicated and retryable. Installation events
   can update tenant-scoped synced records; uninstall revokes tokens and
   deletes synchronized payload records.
-- Manual synchronization paginates through products, customers, orders
-  and abandoned carts, stores each source object as tenant-scoped JSON,
+- Manual synchronization paginates through products, customers, orders,
+  shipments and abandoned carts, stores each source object as tenant-scoped JSON,
   and records run history. The abandoned-cart endpoint is
   `GET /admin/v2/carts/abandoned` and requires `carts.read` per the
   [official Salla API documentation](https://docs.salla.dev/abandoned-carts).
   The `abandoned.cart` webhook event updates the synchronized cart
-  record. This is a full sync; it is not a normalized catalog or
-  a complete incremental synchronization engine.
+  record. [Shipments](https://docs.salla.dev/shipments/list) require
+  `shipping.read`; `shipment.*` events update shipment records. Full
+  synchronization does not mark missing records as deleted because a
+  changing paginated collection is not a consistent snapshot; explicit
+  deletion events remain necessary. This is not a normalized catalog
+  or a complete incremental synchronization engine.
 
 ## Required verification before production
 

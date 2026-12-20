@@ -22,6 +22,7 @@ interface SyncRun {
   synced_products: number
   synced_customers: number
   synced_orders: number
+  synced_shipments: number
   synced_abandoned_carts: number
   error_message: string | null
   started_at: string
@@ -211,8 +212,17 @@ export default function SallaIntegrationPage() {
                       <span>{t('integrations_salla.013')}: {run.synced_products}</span>
                       <span>{t('integrations_salla.014')}: {run.synced_customers}</span>
                       <span>{t('integrations_salla.015')}: {run.synced_orders}</span>
+                      <span>{t('integrations_salla.028')}: {run.synced_shipments}</span>
                       <span>{t('integrations_salla.027')}: {run.synced_abandoned_carts}</span>
                     </div>
+                    {run.status === 'failed' && canManage && (
+                      <div className="text-sm text-destructive">
+                        {run.error_message && <p>{run.error_message}</p>}
+                        <Button variant="outline" onClick={synchronize} disabled={busy}>
+                          {t('integrations_salla.029')}
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

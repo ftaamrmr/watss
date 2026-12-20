@@ -208,7 +208,7 @@ export async function getSallaAccessToken(accountId: string): Promise<string> {
 }
 
 export async function fetchSallaPage(
-  path: 'products' | 'customers' | 'orders' | 'carts/abandoned',
+  path: 'products' | 'customers' | 'orders' | 'shipments' | 'carts/abandoned',
   accessToken: string,
   page: number
 ): Promise<{ items: Record<string, unknown>[]; totalPages: number }> {
@@ -235,25 +235,29 @@ export async function fetchSallaPage(
     }
     const payload = (await response.json().catch(() => null)) as {
       data?: unknown;
-      pagination?: { totalPages?: unknown };
+      pagination?: { totalPages?: unknown; currentPage?: unknown };
     } | null;
     if (!response.ok || !payload || !Array.isArray(payload.data)) {
       throw new Error(`Salla ${path} page ${page} failed (${response.status})`);
     }
-    const totalPages = Number(payload.pagination?.totalPages ?? page);
+    const totalPages = payload.pagination?.totalPages;
+    const currentPage = payload.pagination?.currentPage;
     if (
+      typeof totalPages !== 'number' ||
       !Number.isInteger(totalPages) ||
-      totalPages < page ||
-      totalPages > 10_000
+      (totalPages < page &&
+        !(page === 1 && totalPages === 0 && payload.data.length === 0)) ||
+      totalPages > 10_000 ||
+      (currentPage !== undefined && currentPage !== page) ||
+      payload.data.some(
+        (item) => !item || typeof item !== 'object' || Array.isArray(item)
+      )
     ) {
       throw new Error(`Salla ${path} returned invalid pagination metadata`);
     }
     return {
-      items: payload.data.filter(
-        (item): item is Record<string, unknown> =>
-          !!item && typeof item === 'object' && !Array.isArray(item)
-      ),
-      totalPages,
+      items: payload.data as Record<string, unknown>[],
+      totalPages: Math.max(totalPages, page),
     };
   }
   throw new Error(`Salla ${path} rate limit retry budget exhausted`);
