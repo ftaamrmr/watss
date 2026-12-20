@@ -32,7 +32,9 @@
 // ============================================================
 
 import { requireApiKey } from '@/lib/auth/api-context';
-import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
+import { ok, fail, quotaExceeded, toApiErrorResponse } from '@/lib/api/v1/respond';
+import { PlanLimitError } from '@/lib/entitlements';
+import { meterUsage } from '@/lib/usage';
 import { resolveConversationByPhone } from '@/lib/whatsapp/resolve-conversation';
 import {
   sendMessageToConversation,
@@ -96,6 +98,8 @@ export async function POST(request: Request) {
       typeof body.name === 'string' ? body.name : null
     );
 
+    await meterUsage(ctx.accountId, 'messages', 1, ctx.supabase);
+
     const result = await sendMessageToConversation(
       ctx.supabase,
       ctx.accountId,
@@ -128,6 +132,9 @@ export async function POST(request: Request) {
       201
     );
   } catch (err) {
+    if (err instanceof PlanLimitError) {
+      return toApiErrorResponse(quotaExceeded(err.resource, err.limit));
+    }
     if (err instanceof SendMessageError) {
       return fail(err.code, err.message, err.status);
     }

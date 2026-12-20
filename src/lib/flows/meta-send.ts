@@ -15,6 +15,8 @@ import {
   isRecipientNotAllowedError,
 } from '@/lib/whatsapp/phone-utils'
 import { supabaseAdmin } from './admin-client'
+import { assertWriteAccess } from '@/lib/entitlements'
+import { meterUsage } from '@/lib/usage'
 
 // ------------------------------------------------------------
 // Flows-side Meta sender (interactive variants).
@@ -87,6 +89,9 @@ export async function engineSendText(
   }
 
   const accessToken = decrypt(config.access_token)
+
+  await assertWriteAccess(args.accountId, db)
+  await meterUsage(args.accountId, 'messages', 1, db)
 
   const attempt = async (phone: string): Promise<string> => {
     const r = await sendTextMessage({
@@ -196,6 +201,9 @@ export async function engineSendMedia(
   }
 
   const accessToken = decrypt(config.access_token)
+
+  await assertWriteAccess(args.accountId, db)
+  await meterUsage(args.accountId, 'messages', 1, db)
 
   const attempt = async (phone: string): Promise<string> => {
     const r = await sendMediaMessage({
@@ -348,6 +356,9 @@ async function sendInteractiveViaMeta(
   }
 
   const accessToken = decrypt(config.access_token)
+
+  await assertWriteAccess(input.accountId, db)
+  await meterUsage(input.accountId, 'messages', 1, db)
 
   const attempt = async (phone: string): Promise<string> => {
     if (input.kind === 'buttons') {

@@ -7,6 +7,8 @@ import {
   isRecipientNotAllowedError,
 } from '@/lib/whatsapp/phone-utils'
 import { supabaseAdmin } from './admin-client'
+import { assertWriteAccess } from '@/lib/entitlements'
+import { meterUsage } from '@/lib/usage'
 
 // ------------------------------------------------------------
 // Automation-side Meta sender.
@@ -93,6 +95,9 @@ async function sendViaMeta(input: SendInput): Promise<{ whatsapp_message_id: str
   }
 
   const accessToken = decrypt(config.access_token)
+
+  await assertWriteAccess(input.accountId, db)
+  await meterUsage(input.accountId, 'messages', 1, db)
 
   const attempt = async (phone: string): Promise<string> => {
     if (input.kind === 'template') {
