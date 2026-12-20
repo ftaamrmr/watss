@@ -14,7 +14,7 @@ export async function GET() {
         .maybeSingle(),
       db
         .from('salla_sync_runs')
-        .select('id, status, synced_products, synced_customers, synced_orders, error_message, started_at, finished_at')
+        .select('id, status, synced_products, synced_customers, synced_orders, synced_abandoned_carts, error_message, started_at, finished_at')
         .eq('account_id', account.accountId)
         .order('started_at', { ascending: false })
         .limit(10),

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { billingAdmin } from '@/lib/billing/admin-client'
 import { sallaWebhookEventHash, verifySallaWebhookSignature } from '@/lib/salla/security'
+import { sallaSyncEntityFromWebhook } from '@/lib/salla/webhook-events'
 
 function asObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -16,6 +17,9 @@ function idString(value: unknown): string | null {
 
 function entityPayload(body: Record<string, unknown>, entity: string): Record<string, unknown> | null {
   const data = asObject(body.data)
+  if (entity === 'abandoned_cart') {
+    return asObject(data?.cart) ?? asObject(data?.abandoned_cart) ?? data
+  }
   return asObject(data?.[entity]) ?? data
 }
 
@@ -106,8 +110,8 @@ export async function POST(request: Request) {
         .eq('merchant_id', merchantId)
       if (deleteError) throw new Error('Could not delete Salla merchant data')
     } else if (connection?.status === 'connected') {
-      const kind = eventType.split('.')[0]
-      if (['product', 'customer', 'order'].includes(kind)) {
+      const kind = sallaSyncEntityFromWebhook(eventType)
+      if (kind) {
         const entity = entityPayload(body, kind)
         const externalId = idString(entity?.id)
         if (entity && externalId) {

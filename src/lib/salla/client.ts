@@ -208,7 +208,7 @@ export async function getSallaAccessToken(accountId: string): Promise<string> {
 }
 
 export async function fetchSallaPage(
-  path: 'products' | 'customers' | 'orders',
+  path: 'products' | 'customers' | 'orders' | 'carts/abandoned',
   accessToken: string,
   page: number
 ): Promise<{ items: Record<string, unknown>[]; totalPages: number }> {

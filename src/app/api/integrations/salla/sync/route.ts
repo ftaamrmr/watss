@@ -9,6 +9,11 @@ const ENTITIES = [
   { type: 'product', path: 'products', counter: 'synced_products' },
   { type: 'customer', path: 'customers', counter: 'synced_customers' },
   { type: 'order', path: 'orders', counter: 'synced_orders' },
+  {
+    type: 'abandoned_cart',
+    path: 'carts/abandoned',
+    counter: 'synced_abandoned_carts',
+  },
 ] as const
 
 export async function POST() {
@@ -42,6 +47,7 @@ export async function POST() {
         synced_products: 0,
         synced_customers: 0,
         synced_orders: 0,
+        synced_abandoned_carts: 0,
       }
 
       for (const entity of ENTITIES) {

@@ -22,6 +22,7 @@ interface SyncRun {
   synced_products: number
   synced_customers: number
   synced_orders: number
+  synced_abandoned_carts: number
   error_message: string | null
   started_at: string
 }
@@ -206,10 +207,11 @@ export default function SallaIntegrationPage() {
                       <span className="font-medium">{run.status}</span>
                       <span className="ms-2 text-muted-foreground">{date(run.started_at)}</span>
                     </div>
-                    <div className="flex gap-4 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
                       <span>{t('integrations_salla.013')}: {run.synced_products}</span>
                       <span>{t('integrations_salla.014')}: {run.synced_customers}</span>
                       <span>{t('integrations_salla.015')}: {run.synced_orders}</span>
+                      <span>{t('integrations_salla.027')}: {run.synced_abandoned_carts}</span>
                     </div>
                   </div>
                 ))}

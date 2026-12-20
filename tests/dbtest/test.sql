@@ -7,6 +7,10 @@ insert into contacts(id,user_id,account_id,phone) select user_id,user_id,account
 insert into conversations(id,user_id,account_id,contact_id) select user_id,user_id,account_id,user_id from profiles;
 insert into messages(conversation_id,sender_type,content_text) select user_id,'customer',user_id::text from profiles;
 insert into storage.objects(bucket_id,name) select 'chat-media','account-'||account_id||'/sample.txt' from profiles;
+insert into salla_sync_records(account_id,merchant_id,entity_type,external_id,data)
+select account_id,'test-merchant','abandoned_cart','test-cart','{"id":"test-cart"}'::jsonb
+from profiles
+where user_id='10000000-0000-4000-8000-000000000001';
 do $$
 declare u record; t text;
 begin

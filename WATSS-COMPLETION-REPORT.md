@@ -23,30 +23,36 @@ WhatsApp campaign, or live Salla authorization was performed. See
 - Added Salla OAuth state handling, tenant/merchant mapping, encrypted
   token persistence and refresh, HMAC webhook verification and
   duplicate-event tracking, initial paginated product/customer/order
-  synchronization, and an Arabic/English integrations page.
-- Added migrations 043-044 and setup/configuration documentation.
+  synchronization, abandoned-cart synchronization (official `carts.read`
+  scope and `abandoned.cart` webhook), and an Arabic/English integrations
+  page. Migration 045 adds the abandoned-cart record type and sync count.
+- Added migrations 043-045 and setup/configuration documentation.
 
 ## Partial, missing, or externally blocked
 
 - The campaign queue is PostgreSQL-backed, **not BullMQ/Redis**. Shared
-  Redis rate limiting, a dedicated always-on worker service, queue
+  Redis rate limiting, a dedicated always-on BullMQ worker service, queue
   dashboards/alerting, and backup/recovery drills remain unimplemented.
   Configure an external scheduler to call `/api/cron/broadcasts` using
-  `BROADCAST_CRON_SECRET`.
+  `BROADCAST_CRON_SECRET`. Migration 045 is forward-only and must be
+  applied with 043-044 before using abandoned-cart sync.
 - Delivery is at-least-once if Meta accepts a message but WATSS fails
   before saving the result; Meta send idempotency is not available here.
   Failed attempts are not refunded/reconciled.
 - The payment adapter remains disabled. Subscription/entitlement checks
   are enforced, but provider checkout, verified payment lifecycle,
   reconciliation, and Salla subscription synchronization are not complete.
-- Salla OAuth, scopes, signature format, webhook headers/event payloads,
-  and uninstall semantics have not been verified against a registered
-  partner app and disposable merchant. No external connection or approval
-  is claimed. See [docs/salla-integration.md](./docs/salla-integration.md).
+- Salla OAuth, granted scopes, signature format, webhook headers/event
+  payloads, and uninstall semantics have not been verified against a
+  registered partner app and disposable merchant. API path, `carts.read`
+  scope and `abandoned.cart` event were checked against Salla's official
+  docs, but no external connection or approval is claimed. See
+  [docs/salla-integration.md](./docs/salla-integration.md).
 - Salla synchronization stores tenant-scoped raw JSON for products,
-  customers and orders. Normalized variants/images/categories/stock,
-  shipment and tracking data, incremental sync cursors, abandoned carts,
-  recovery campaigns, coupons, and merchant billing data are not complete.
+  customers, orders and abandoned carts. Normalized
+  variants/images/categories/stock, shipment and tracking data,
+  incremental sync cursors, recovery campaigns, coupons, and merchant
+  billing data are not complete.
 - Uninstall removes token values and synchronized record payloads but
   retains connection identity and event/sync history. Confirm retention
   requirements and provide deletion controls before marketplace review.
@@ -65,17 +71,20 @@ credentials were used.
 | Command | Result |
 | --- | --- |
 | `npm run typecheck` | Passed. |
-| `npm test` | Passed: 695 tests across 75 files. |
+| `npm test` | Passed: 698 tests across 76 files. |
 | `npm run lint` | Passed with 77 warnings and no errors. |
-| `npm test --prefix tests/dbtest` | Passed in disposable PGlite; full migration chain including 043-044 applied and queue/RLS regression checks passed. Not hosted Supabase. |
+| `npm test --prefix tests/dbtest` | Passed in disposable PGlite; full migration chain through 045 applied, including tenant/RLS, quota, queue/dead-letter, and abandoned-cart checks. Not hosted Supabase. |
 | `npm audit --omit=dev --audit-level=high` | Passed; zero reported production dependency vulnerabilities. |
 | `NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=synthetic-anon-key SUPABASE_SERVICE_ROLE_KEY=synthetic-service-role-key ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000 APP_URL=https://example.test npm run build` | Passed. Build reported existing Next.js middleware and Edge Runtime deprecation warnings. |
 | `git diff --check` | Passed. |
 
-`npm ci` was not rerun in this continuation because dependency manifests
-were unchanged. No dedicated secret-scanning, coordinated code-review,
-or CodeQL tools were available. External Salla/Meta tests, integration
-tests against hosted services, and browser/mobile E2E were not run.
+Checks ran with Node 26.13.1 although the repository requires Node 24.
+The standalone database test initially needed its package install;
+`npm ci --prefix tests/dbtest` was then run and the database suite passed.
+No dedicated local secret-scanning, coordinated code-review, or CodeQL
+tool was available. External Salla/Meta tests, payment-provider tests
+against a sandbox, hosted-service integration tests, and browser/mobile
+E2E were not run.
 
 ## Key files
 
@@ -96,11 +105,12 @@ integrations page, `src/lib/salla/` client/security/tests,
 `src/lib/whatsapp/broadcast-worker.ts`,
 `src/lib/whatsapp/marketing-consent.ts` and tests, and
 `supabase/migrations/043_durable_broadcast_queue.sql` plus
-`044_salla_integration_foundation.sql`.
+`044_salla_integration_foundation.sql`. Continuation adds
+`045_salla_abandoned_cart_sync.sql` and Salla webhook-event mapping tests.
 
 ## Required configuration and manual steps
 
-- Apply migrations 043-044 to a **disposable/staging database first**;
+- Apply migrations 043-045 to a **disposable/staging database first**;
   review the SQL and back up before any production migration.
 - Set the server-only Supabase service-role key, `ENCRYPTION_KEY`,
   `APP_URL`, and `BROADCAST_CRON_SECRET` privately. Configure a scheduler

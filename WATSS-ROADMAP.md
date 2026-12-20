@@ -33,8 +33,8 @@ migration and every service-role path have not been individually reviewed.
   campaign-wide operational reporting remain partial.
 - Salla OAuth, encrypted tenant tokens with refresh, merchant mapping,
   webhook signature/idempotency handling, installation/uninstallation
-  paths, paginated initial product/customer/order sync, and an
-  integrations page are implemented as foundations. Provider scopes,
+  paths, paginated initial product/customer/order/abandoned-cart sync,
+  and an integrations page are implemented as foundations. Provider scopes,
   exact webhook signatures/event payloads, and token behavior still
   require Salla Partner Portal and disposable-store validation. Synced
   entities remain tenant-scoped raw JSON rather than normalized CRM
@@ -61,8 +61,8 @@ migration and every service-role path have not been individually reviewed.
    revocation UX, explicit retention for audit metadata, and Salla billing
    lifecycle only after confirming current APIs.
 5. Add normalized/incremental synchronization for variants, images,
-   categories, stock, shipments, tracking, abandoned carts, coupons and
-   merchant metadata. Abandoned-cart recovery, order notifications,
+   categories, stock, shipments, tracking, coupons and merchant
+   metadata. Abandoned-cart recovery, order notifications,
    consent-aware campaign management, grounded AI and verified analytics
    are still missing or partial.
 6. Implement and verify Meta Embedded Signup, keep manual configuration,
