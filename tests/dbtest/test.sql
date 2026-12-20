@@ -7,6 +7,14 @@ insert into contacts(id,user_id,account_id,phone) select user_id,user_id,account
 insert into conversations(id,user_id,account_id,contact_id) select user_id,user_id,account_id,user_id from profiles;
 insert into messages(conversation_id,sender_type,content_text) select user_id,'customer',user_id::text from profiles;
 insert into storage.objects(bucket_id,name) select 'chat-media','account-'||account_id||'/sample.txt' from profiles;
+insert into salla_sync_records(account_id,merchant_id,entity_type,external_id,data)
+select account_id,'test-merchant','abandoned_cart','test-cart','{"id":"test-cart"}'::jsonb
+from profiles
+where user_id='10000000-0000-4000-8000-000000000001';
+insert into salla_sync_records(account_id,merchant_id,entity_type,external_id,data)
+select account_id,'test-merchant','shipment','test-shipment','{"id":"test-shipment"}'::jsonb
+from profiles
+where user_id='10000000-0000-4000-8000-000000000001';
 do $$
 declare u record; t text;
 begin
@@ -38,4 +46,79 @@ begin
   reset role;
  end loop;
 end $$;
+insert into broadcasts(id,user_id,account_id,name,template_name,status)
+select gen_random_uuid(),user_id,account_id,'queue test','queue_test','sending'
+from profiles
+where user_id='10000000-0000-4000-8000-000000000001';
+insert into broadcast_recipients(id,broadcast_id,account_id,contact_id,status)
+select gen_random_uuid(),b.id,b.account_id,c.id,'pending'
+from broadcasts b
+join contacts c on c.account_id=b.account_id
+where b.name='queue test';
+insert into broadcast_delivery_jobs(account_id,broadcast_id,recipient_id,max_attempts)
+select r.account_id,r.broadcast_id,r.id,1
+from broadcast_recipients r
+join broadcasts b on b.id=r.broadcast_id
+where b.name='queue test';
+insert into plans(code,name_ar,name_en,limits)
+values (
+  'dbtest-broadcast-quota',
+  'خطة اختبار',
+  'Quota test',
+  '{"monthly_messages":1,"broadcasts_per_month":3,"whatsapp_accounts":1}'::jsonb
+);
+update subscriptions
+set plan_id=(select id from plans where code='dbtest-broadcast-quota'),
+    status='active',
+    current_period_start=now(),
+    current_period_end=now()+interval '1 month'
+where account_id=(
+  select account_id from profiles
+  where user_id='10000000-0000-4000-8000-000000000001'
+)
+and status in ('trialing','active','past_due');
+select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',true);
+grant select on usage_counters to service_role;
+grant select on broadcast_recipients to service_role;
+set local role service_role;
+do $$
+declare
+ job_id uuid;
+ job_status text;
+ claimed_count int;
+ v_account_id uuid;
+ quota_result jsonb;
+ broadcast_usage bigint;
+begin
+ select id into job_id
+ from broadcast_delivery_jobs
+ order by created_at desc
+ limit 1;
+ select count(*) into claimed_count
+ from claim_broadcast_delivery_jobs(10,300);
+ if claimed_count<>1 then raise exception 'expected one claimed queue job, got %',claimed_count; end if;
+ select fail_broadcast_delivery_job(job_id,'synthetic retry exhaustion',false) into job_status;
+ if job_status<>'dead' then raise exception 'expected dead-letter state, got %',job_status; end if;
+ if not exists(select from broadcast_delivery_jobs where id=job_id and status='dead' and attempts=1)
+   then raise exception 'dead-letter attempt was not persisted'; end if;
+ if not exists(
+   select from broadcast_delivery_jobs jobs
+   join broadcast_recipients recipients on recipients.id=jobs.recipient_id
+   where jobs.id=job_id and recipients.status='failed'
+ ) then raise exception 'dead-letter recipient was not marked failed'; end if;
+ select broadcast_delivery_jobs.account_id into v_account_id
+ from broadcast_delivery_jobs where id=job_id;
+ select public.reserve_broadcast_usage(v_account_id,1) into quota_result;
+ if not (quota_result->>'allowed')::boolean then raise exception 'expected initial quota reservation'; end if;
+ select public.reserve_broadcast_usage(v_account_id,1) into quota_result;
+ if (quota_result->>'allowed')::boolean
+   or quota_result->>'resource'<>'monthly_messages'
+   then raise exception 'expected message quota rejection, got %',quota_result; end if;
+ select used into broadcast_usage
+ from usage_counters
+ where usage_counters.account_id=v_account_id and metric='broadcasts'
+   and period_start=date_trunc('month',now() at time zone 'UTC')::date;
+ if broadcast_usage<>1 then raise exception 'failed reservation leaked campaign quota: %',broadcast_usage; end if;
+end $$;
+reset role;
 rollback;

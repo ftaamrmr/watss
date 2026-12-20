@@ -1,5 +1,15 @@
 # wacrm — CRM Template for WhatsApp
 
+> **WATSS SaaS status:** This branch contains initial SaaS hardening,
+> a PostgreSQL-backed durable broadcast queue, and Salla OAuth/webhook
+> and product/customer/order sync foundations. It is not production
+> ready: the payment provider is disabled, provider behavior still
+> needs test-store verification, and abandoned-cart recovery and several
+> Salla entities are not implemented. Read
+> [WATSS-ROADMAP.md](./WATSS-ROADMAP.md),
+> [WATSS-COMPLETION-REPORT.md](./WATSS-COMPLETION-REPORT.md), and the
+> [Salla setup notes](./docs/salla-integration.md) before configuring it.
+
 > Self-hostable CRM template for WhatsApp® — shared inbox, contacts,
 > sales pipelines, broadcasts, and no-code automations. Fork it, brand
 > it, host it.
@@ -50,6 +60,13 @@ clone or fork it to run your own CRM.
 - **Public REST API** (`/api/v1`) with scoped, revocable API keys —
   build your own automations on top of your CRM. See
   [docs/public-api.md](./docs/public-api.md).
+- **Durable campaign queue** — dashboard and public API broadcasts
+  persist per-recipient jobs in PostgreSQL for cron-worker delivery,
+  retries, scheduled send times, and dead-letter handling.
+- **Salla integration foundation** — tenant-bound OAuth credentials,
+  signed/idempotent webhook handling, initial product/customer/order
+  sync, and an Arabic/English connection page; production readiness
+  remains gated on official partner/test-store verification.
 
 ## Why fork this?
 

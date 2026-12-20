@@ -6,7 +6,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { billingAdmin } from "@/lib/billing/admin-client"
-import { PlanLimitError } from "@/lib/entitlements"
+import { PlanLimitError, SubscriptionInactiveError } from "@/lib/entitlements"
 import { METRIC_LIMIT_KEY, type QuotaResult, type UsageMetric } from "@/lib/billing/types"
 
 /**
@@ -33,6 +33,26 @@ export async function meterUsage(
     throw new PlanLimitError(METRIC_LIMIT_KEY[metric], result.limit, result.used)
   }
   return result
+}
+
+/** Atomically reserves both the campaign and recipient-message allowances. */
+export async function reserveBroadcastUsage(
+  accountId: string,
+  recipientCount: number,
+  client?: SupabaseClient,
+): Promise<void> {
+  const supabase = client ?? billingAdmin()
+  const { data, error } = await supabase.rpc('reserve_broadcast_usage', {
+    target_account_id: accountId,
+    recipient_count: recipientCount,
+  })
+  if (error) throw new Error(`reserve_broadcast_usage failed: ${error.message}`)
+  const result = data as QuotaResult & { status?: string; resource?: string }
+  if (result.allowed) return
+  if (result.resource === 'subscription') {
+    throw new SubscriptionInactiveError(result.status ?? 'none')
+  }
+  throw new PlanLimitError(result.resource ?? 'broadcasts', result.limit, result.used)
 }
 
 /** Best-effort increment that never throws — for metering paths that

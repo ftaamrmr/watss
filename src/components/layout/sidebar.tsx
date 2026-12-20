@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   LogOut,
   MessageSquare,
+  Puzzle,
   Radio,
   Settings,
   Shield,
@@ -100,6 +101,7 @@ const navItems: NavItem[] = [
   { href: "/automations", label: "dashboard_automations_page.001", icon: Zap },
   { href: "/flows", label: "dashboard_flows_page.001", icon: Workflow, beta: true },
   { href: "/agents", label: "dashboard_agents_page.001", icon: Bot },
+  { href: "/integrations/salla", label: "integrations_salla.001", icon: Puzzle },
 ];
 
 const bottomNavItems = [

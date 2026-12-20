@@ -1,15 +1,8 @@
 // ============================================================
 // Public-API broadcast core.
 //
-// Splits a broadcast into two phases so the HTTP route can persist +
-// acknowledge fast and fan out afterwards (in `after()`):
-//
-//   createBroadcast()  — validate, resolve contacts, insert the
-//                        `broadcasts` row + `broadcast_recipients`
-//                        rows (status 'pending'), return a plan.
-//   deliverBroadcast() — send each recipient's template via Meta
-//                        (phone-variant retry), stamp each recipient
-//                        row + the aggregate counts, finalize status.
+// Validate and persist broadcasts, then deliver recipients through the
+// durable database queue. Delivery is independent of the HTTP request.
 //
 // Recipient rows carry `whatsapp_message_id`, so the inbound webhook's
 // status handler (which matches on that column) updates delivered/read
@@ -18,17 +11,13 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { sendTemplateMessage } from '@/lib/whatsapp/meta-api';
-import { decrypt } from '@/lib/whatsapp/encryption';
-import {
-  sanitizePhoneForMeta,
-  isValidE164,
-  phoneVariants,
-  isRecipientNotAllowedError,
-} from '@/lib/whatsapp/phone-utils';
+import { sanitizePhoneForMeta, isValidE164 } from '@/lib/whatsapp/phone-utils';
 import { isMessageTemplate } from '@/lib/whatsapp/template-row-guard';
-import type { MessageTemplate } from '@/types';
 import { findOrCreateContact } from '@/lib/api/v1/contacts';
+import { assertWriteAccess } from '@/lib/entitlements';
+import { reserveBroadcastUsage } from '@/lib/usage';
+import { billingAdmin } from '@/lib/billing/admin-client';
+import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder';
 
 /** Thrown by createBroadcast on a caller-visible failure; route maps it. */
 export class BroadcastError extends Error {
@@ -47,12 +36,15 @@ export interface BroadcastRecipientInput {
   to: string;
   /** Positional body params for the template ({{1}}, {{2}}…). */
   params?: string[];
+  /** Per-send header/button values supported by the selected template. */
+  messageParams?: SendTimeParams;
 }
 
 export interface CreateBroadcastParams {
   name?: string | null;
   templateName: string;
   templateLanguage?: string | null;
+  scheduledAt?: string | null;
   recipients: BroadcastRecipientInput[];
 }
 
@@ -60,16 +52,13 @@ interface PlannedRecipient {
   recipientRowId: string;
   phone: string;
   params: string[];
+  messageParams?: SendTimeParams;
 }
 
 export interface BroadcastPlan {
   broadcastId: string;
-  templateName: string;
-  templateLanguage: string;
-  phoneNumberId: string;
-  accessToken: string;
-  templateRow: MessageTemplate | null;
   planned: PlannedRecipient[];
+  scheduledAt: string;
   /** Phones rejected up front (invalid E.164) — counted as failed. */
   rejected: number;
 }
@@ -78,7 +67,7 @@ const MAX_RECIPIENTS = 1000;
 
 /**
  * Validate + persist a broadcast, resolving each recipient to a
- * contact. Returns a plan for {@link deliverBroadcast}. Throws
+ * contact and enqueue durable delivery jobs. Throws
  * {@link BroadcastError} on bad input / missing config / a malformed
  * template / a DB failure — nothing is sent in this phase.
  */
@@ -109,11 +98,10 @@ export async function createBroadcast(
     );
   }
 
-  // Config (fail fast + provides the audit trail owner already resolved
-  // by the caller). Meta send needs phone_number_id + decrypted token.
+  // Fail fast when the tenant has not configured WhatsApp.
   const { data: config, error: configError } = await db
     .from('whatsapp_config')
-    .select('*')
+    .select('account_id')
     .eq('account_id', accountId)
     .single();
   if (configError || !config) {
@@ -123,8 +111,6 @@ export async function createBroadcast(
       400
     );
   }
-  const accessToken = decrypt(config.access_token);
-
   // Template row (once) for header/button components; guard a
   // malformed local row rather than N identical opaque failures.
   const { data: rawTemplateRow } = await db
@@ -134,21 +120,36 @@ export async function createBroadcast(
     .eq('name', templateName)
     .eq('language', templateLanguage)
     .maybeSingle();
-  if (rawTemplateRow && !isMessageTemplate(rawTemplateRow)) {
+  if (!rawTemplateRow || !isMessageTemplate(rawTemplateRow)) {
     throw new BroadcastError(
       'template_malformed',
-      'Template row is malformed locally — run "Sync from Meta" in Settings to repair it before broadcasting.',
-      500
+      'An approved template must be synced from Meta before broadcasting.',
+      400
     );
   }
-  const templateRow = (rawTemplateRow as MessageTemplate | null) ?? null;
-
+  if (
+    rawTemplateRow.status !== 'APPROVED' ||
+    rawTemplateRow.category !== 'Marketing'
+  ) {
+    throw new BroadcastError(
+      'template_not_approved',
+      'Broadcasts require an approved marketing template.',
+      400
+    );
+  }
   // Resolve each recipient to a contact. Invalid phones are dropped
   // (counted as rejected) rather than aborting the whole broadcast.
-  const resolved: { contactId: string; phone: string; params: string[] }[] = [];
+  const resolved: {
+    contactId: string;
+    phone: string;
+    params: string[];
+    messageParams?: SendTimeParams;
+  }[] = [];
   let rejected = 0;
   for (const r of recipients) {
-    const sanitized = sanitizePhoneForMeta(typeof r.to === 'string' ? r.to : '');
+    const sanitized = sanitizePhoneForMeta(
+      typeof r.to === 'string' ? r.to : ''
+    );
     if (!isValidE164(sanitized)) {
       rejected++;
       continue;
@@ -162,6 +163,7 @@ export async function createBroadcast(
       params: Array.isArray(r.params)
         ? r.params.filter((p): p is string => typeof p === 'string')
         : [],
+      messageParams: r.messageParams,
     });
   }
 
@@ -171,10 +173,38 @@ export async function createBroadcast(
   // params aren't silently overwritten by a later duplicate — and so
   // the row↔params pairing below (keyed by contact_id) is unambiguous.
   const seenContact = new Set<string>();
-  const deduped = resolved.filter((r) => {
+  const distinct = resolved.filter((r) => {
     if (seenContact.has(r.contactId)) return false;
     seenContact.add(r.contactId);
     return true;
+  });
+
+  let rejectedForConsent = 0;
+  const { data: contactConsent, error: consentError } = await db
+    .from('contacts')
+    .select('id, whatsapp_marketing_consent_at, whatsapp_opted_out_at')
+    .eq('account_id', accountId)
+    .in(
+      'id',
+      distinct.map((r) => r.contactId)
+    );
+  if (consentError) {
+    throw new BroadcastError(
+      'internal',
+      'Could not verify marketing consent',
+      500
+    );
+  }
+  const consentById = new Map(
+    (contactConsent ?? []).map((row) => [row.id as string, row])
+  );
+  const deduped = distinct.filter((recipient) => {
+    const contact = consentById.get(recipient.contactId);
+    const allowed =
+      !!contact?.whatsapp_marketing_consent_at &&
+      !contact.whatsapp_opted_out_at;
+    if (!allowed) rejectedForConsent++;
+    return allowed;
   });
 
   if (deduped.length === 0) {
@@ -184,6 +214,20 @@ export async function createBroadcast(
       400
     );
   }
+
+  const scheduledAt = params.scheduledAt
+    ? new Date(params.scheduledAt)
+    : new Date();
+  if (!Number.isFinite(scheduledAt.getTime())) {
+    throw new BroadcastError(
+      'bad_request',
+      "'scheduled_at' must be a valid ISO date",
+      400
+    );
+  }
+
+  await assertWriteAccess(accountId, db);
+  await reserveBroadcastUsage(accountId, deduped.length);
 
   // Persist the broadcast + its recipients. The count columns
   // (sent/delivered/read/replied/failed) are owned by the DB aggregate
@@ -201,7 +245,8 @@ export async function createBroadcast(
       name: name || `API broadcast (${templateName})`,
       template_name: templateName,
       template_language: templateLanguage,
-      status: 'sending',
+      status: scheduledAt.getTime() > Date.now() ? 'scheduled' : 'sending',
+      scheduled_at: scheduledAt.toISOString(),
       total_recipients: deduped.length,
     })
     .select('id')
@@ -216,8 +261,11 @@ export async function createBroadcast(
     .insert(
       deduped.map((r) => ({
         broadcast_id: broadcast.id,
+        account_id: accountId,
         contact_id: r.contactId,
         status: 'pending' as const,
+        template_params: r.params,
+        template_message_params: r.messageParams ?? null,
       }))
     )
     .select('id, contact_id');
@@ -231,97 +279,42 @@ export async function createBroadcast(
   const byContact = new Map(deduped.map((r) => [r.contactId, r]));
   const planned: PlannedRecipient[] = recipientRows.map((row) => {
     const r = byContact.get(row.contact_id as string)!;
-    return { recipientRowId: row.id as string, phone: r.phone, params: r.params };
+    return {
+      recipientRowId: row.id as string,
+      phone: r.phone,
+      params: r.params,
+      messageParams: r.messageParams,
+    };
   });
+
+  const { error: queueError } = await billingAdmin()
+    .from('broadcast_delivery_jobs')
+    .insert(
+      planned.map((recipient) => ({
+        account_id: accountId,
+        broadcast_id: broadcast.id,
+        recipient_id: recipient.recipientRowId,
+        run_at: scheduledAt.toISOString(),
+      }))
+    );
+  if (queueError) {
+    await db
+      .from('broadcasts')
+      .update({ status: 'failed' })
+      .eq('id', broadcast.id)
+      .eq('account_id', accountId);
+    console.error('[broadcast-core] queue insert error:', queueError.message);
+    throw new BroadcastError(
+      'internal',
+      'Failed to queue broadcast delivery',
+      500
+    );
+  }
 
   return {
     broadcastId: broadcast.id,
-    templateName,
-    templateLanguage,
-    phoneNumberId: config.phone_number_id,
-    accessToken,
-    templateRow,
     planned,
-    rejected,
+    scheduledAt: scheduledAt.toISOString(),
+    rejected: rejected + rejectedForConsent,
   };
-}
-
-/**
- * Fan out a {@link BroadcastPlan}: send each recipient's template
- * (phone-variant retry) and stamp its `broadcast_recipients` row.
- * Best-effort per recipient — one failure never aborts the rest.
- * Designed to run inside `after()`.
- *
- * The per-status count columns on `broadcasts` are owned by the DB
- * aggregate trigger (migrations 003/005): each recipient-row update
- * below advances them automatically, and later Meta delivery/read
- * webhooks keep advancing them. We therefore never write those columns
- * here — only the terminal `status` — otherwise a manual value would
- * race and clobber the trigger-maintained counts.
- */
-export async function deliverBroadcast(
-  db: SupabaseClient,
-  plan: BroadcastPlan
-): Promise<void> {
-  let sentCount = 0;
-
-  for (const recipient of plan.planned) {
-    const variants = phoneVariants(recipient.phone);
-    let sentMessageId: string | null = null;
-    let lastError: string | null = null;
-
-    for (const variant of variants) {
-      try {
-        const result = await sendTemplateMessage({
-          phoneNumberId: plan.phoneNumberId,
-          accessToken: plan.accessToken,
-          to: variant,
-          templateName: plan.templateName,
-          language: plan.templateLanguage,
-          template: plan.templateRow ?? undefined,
-          params: recipient.params,
-        });
-        sentMessageId = result.messageId;
-        lastError = null;
-        break;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error';
-        lastError = message;
-        // Only a "recipient not allowed" error is worth another variant.
-        if (!isRecipientNotAllowedError(message)) break;
-      }
-    }
-
-    if (sentMessageId) {
-      sentCount++;
-      await db
-        .from('broadcast_recipients')
-        .update({
-          status: 'sent',
-          sent_at: new Date().toISOString(),
-          whatsapp_message_id: sentMessageId,
-          error_message: null,
-        })
-        .eq('id', recipient.recipientRowId);
-    } else {
-      await db
-        .from('broadcast_recipients')
-        .update({
-          status: 'failed',
-          error_message: lastError || 'Unknown error',
-        })
-        .eq('id', recipient.recipientRowId);
-    }
-  }
-
-  // Terminal status only — counts are trigger-owned (see the note
-  // above). If nothing sent, the broadcast failed outright; a partial
-  // send is still 'sent' (per-recipient failures show in failed_count).
-  await db
-    .from('broadcasts')
-    .update({
-      status: sentCount > 0 ? 'sent' : 'failed',
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', plan.broadcastId);
 }

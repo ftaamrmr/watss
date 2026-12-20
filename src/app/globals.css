@@ -4,6 +4,13 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Use local system fonts only: production builds must not fetch Google
+ * Fonts, and these stacks include Arabic-capable fallbacks. */
+:root {
+  --font-sans: Arial, "Segoe UI", "DejaVu Sans", sans-serif;
+  --font-arabic: "Noto Sans Arabic", "DejaVu Sans", Arial, sans-serif;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

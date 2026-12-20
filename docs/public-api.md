@@ -73,6 +73,8 @@ may be reworded.
 | ------ | -------------- | ------------------------------------------------ |
 | 401    | `unauthorized` | Missing / malformed / unknown / revoked / expired key |
 | 403    | `forbidden`    | Valid key, but missing the required scope        |
+| 402    | `quota_exceeded` | Monthly plan allowance exhausted                |
+| 402    | `subscription_inactive` | Subscription does not permit writes     |
 | 429    | `rate_limited` | Per-key rate limit exceeded                      |
 | 400    | `bad_request`  | Malformed input                                  |
 | 404    | `not_found`    | No such resource                                 |
@@ -120,6 +122,9 @@ curl https://your-crm.example.com/api/v1/me \
 Send a WhatsApp message to a phone number. Scope: `messages:send`. You
 pass an **E.164 number**, not an internal id — the endpoint
 finds-or-creates the contact + conversation, then sends.
+The message allowance is reserved before attempting delivery; a failed
+send does not currently return that allowance. Broadcast delivery is
+queued and also reserves monthly campaign and message quotas.
 
 ```bash
 curl -X POST https://your-crm.example.com/api/v1/messages \
@@ -222,9 +227,9 @@ first (`404` otherwise).
 ### `POST /api/v1/broadcasts`
 
 Launch a template broadcast to a list of recipients. Scope:
-`broadcasts:send`. The broadcast + its recipient rows are persisted
-immediately and the sends fan out in the background, so the call
-returns fast — poll `GET /api/v1/broadcasts/{id}` for progress.
+`broadcasts:send`. The broadcast, recipient rows and delivery jobs are persisted
+immediately, and a scheduled server worker delivers the campaign. Poll
+`GET /api/v1/broadcasts/{id}` for progress.
 
 ```bash
 curl -X POST https://your-crm.example.com/api/v1/broadcasts \
@@ -234,6 +239,7 @@ curl -X POST https://your-crm.example.com/api/v1/broadcasts \
         "name": "July promo",
         "template_name": "promo_july",
         "template_language": "en_US",
+        "scheduled_at": "2027-01-15T12:00:00Z",
         "recipients": [
           { "to": "+14155550123", "params": ["Jane"] },
           { "to": "+14155550124" }
@@ -241,9 +247,20 @@ curl -X POST https://your-crm.example.com/api/v1/broadcasts \
       }'
 ```
 
-Recipients are capped at **1000 per request** — split larger sends.
-Invalid phone numbers are dropped and counted as `rejected`. Response
-(202):
+`scheduled_at` is optional and must be an ISO-8601 timestamp. Recipients
+are capped at **1000 per request** — split larger sends. Invalid numbers
+and contacts without active marketing consent are suppressed and counted
+as `rejected`. The selected template must be synced, approved, and
+categorized as Marketing. Campaign and per-message quotas are reserved
+before the campaign is queued; failures do not refund credits.
+
+Configure a scheduler to periodically request `/api/cron/broadcasts`
+with `x-cron-secret: $BROADCAST_CRON_SECRET`. Jobs use durable PostgreSQL
+leases, exponential retry (up to five attempts) and a dead-letter state.
+The worker checks subscription status and marketing suppression again
+immediately before send. Delivery is at-least-once if a worker crashes
+after Meta accepts a message but before WATSS stores the result.
+Response (202):
 
 ```json
 {
@@ -260,7 +277,7 @@ Invalid phone numbers are dropped and counted as `rejected`. Response
 ### `GET /api/v1/broadcasts/{id}`
 
 Broadcast status + counts. Scope: `broadcasts:send`. `status` moves
-`sending` → `sent`; `delivered_count` / `read_count` keep climbing as
+`scheduled` → `sending` → `sent`; `delivered_count` / `read_count` keep climbing as
 Meta delivery webhooks arrive. `404` for another account's broadcast.
 
 ## Pagination
