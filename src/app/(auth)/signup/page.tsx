@@ -28,12 +28,8 @@ export default function SignupPage() {
 
 function SignupPageInner() {
   const searchParams = useSearchParams();
-  // When the user lands here from `/join/<token>` we carry the
-  // invite token in the query so it survives the signup → email
-  // verification → redirect round-trip. `emailRedirectTo` below
-  // points back at /join/<token> so the user lands on the redeem
-  // step after verifying instead of being dropped on /dashboard.
-  const inviteToken = searchParams.get("invite");
+  const invite = searchParams.get("invite");
+  const inviteToken = invite && /^[A-Za-z0-9_-]{43}$/.test(invite) ? invite : null;
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -60,22 +56,18 @@ function SignupPageInner() {
 
     setLoading(true);
 
-    // If we have an invite token, point Supabase's verification
-    // email back at the join page so the user can accept after
-    // verifying. Without a token, Supabase uses its default
-    // redirect (the app root).
-    const emailRedirectTo = inviteToken
-      ? `${window.location.origin}/join/${encodeURIComponent(inviteToken)}`
-      : undefined;
+    const next = inviteToken ? `/join/${inviteToken}` : "/dashboard";
+    const callback = new URL("/auth/callback", window.location.origin);
+    callback.searchParams.set("next", next);
 
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
         data: {
           full_name: fullName,
         },
-        ...(emailRedirectTo ? { emailRedirectTo } : {}),
+        emailRedirectTo: callback.href,
       },
     });
 
@@ -85,6 +77,10 @@ function SignupPageInner() {
       return;
     }
 
+    if (data.session) {
+      window.location.replace(next);
+      return;
+    }
     setSuccess(true);
     setLoading(false);
   };
