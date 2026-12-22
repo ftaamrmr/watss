@@ -65,3 +65,33 @@ test('unauthenticated dashboard redirects to sign-in without credentials', async
   await expect(page.locator('#password')).toBeVisible();
   await capture(page, 'login-ar');
 });
+
+test('admin pages and tenant APIs require a session', async ({ request }) => {
+  for (const path of ['/admin', '/operator-verify']) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status()).toBe(307);
+    expect(new URL(response.headers().location, response.url()).pathname).toBe(
+      '/login'
+    );
+  }
+  for (const path of [
+    '/api/admin/overview',
+    '/api/admin/plans',
+    '/api/integrations/salla',
+  ]) {
+    const response = await request.get(path);
+    expect(response.status()).toBe(401);
+  }
+});
+
+test('unsigned provider events are rejected before processing', async ({
+  request,
+}) => {
+  for (const path of [
+    '/api/whatsapp/webhook',
+    '/api/integrations/salla/webhook',
+  ]) {
+    const response = await request.post(path, { data: {} });
+    expect(response.status()).toBe(401);
+  }
+});

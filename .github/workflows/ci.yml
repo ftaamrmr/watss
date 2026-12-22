@@ -56,5 +56,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Test standalone server on desktop and mobile
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
