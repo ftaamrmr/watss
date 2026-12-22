@@ -1,5 +1,6 @@
 "use client";
 
+import { validInvite } from "@/lib/auth/signup";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -36,7 +37,7 @@ function LoginPageInner() {
   // Forwarded from `/join/<token>` when the visitor already has an
   // account. After a successful sign-in we send them to the join
   // page to accept rather than to /dashboard.
-  const inviteToken = searchParams.get("invite");
+  const inviteToken = validInvite(searchParams.get("invite"));
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -90,6 +91,9 @@ function LoginPageInner() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleLogin} className="flex flex-col gap-4">
+            {!error && searchParams.get("confirmation") === "expired" && (
+              <p role="alert" className="text-sm text-destructive">{t("auth_login_page.confirmation_failed")}</p>
+            )}
             {error && (
               <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">
                 {error}
