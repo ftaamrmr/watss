@@ -38,6 +38,7 @@
   "auth_forgot_password_page.007": "Sending...",
   "auth_forgot_password_page.008": "Send reset link",
   "auth_forgot_password_page.009": "We've sent a password reset link to {email}. Please check your inbox.",
+  "auth_login_page.confirmation_failed": "Email confirmation failed. Open the latest link in the browser you signed up with, or sign in if already confirmed.",
   "auth_login_page.001": "Password",
   "auth_login_page.002": "Forgot password?",
   "auth_login_page.003": "Create account",

@@ -31,6 +31,8 @@ set search_path=public,extensions;
   await db.exec(readFileSync(file, 'utf8'));
   file = 'inbox.sql';
   await db.exec(readFileSync(file, 'utf8'));
+  file = 'outbox.sql';
+  await db.exec(readFileSync(file, 'utf8'));
   console.log('pass');
 } catch (e) {
   console.log(file, e.message, e.detail, e.where, e.position);

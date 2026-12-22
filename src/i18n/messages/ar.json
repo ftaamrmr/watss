@@ -38,6 +38,7 @@
   "auth_forgot_password_page.007": "جارٍ الإرسال...",
   "auth_forgot_password_page.008": "إرسال رابط إعادة التعيين",
   "auth_forgot_password_page.009": "أرسلنا رابط إعادة تعيين كلمة المرور إلى {email}. يرجى التحقق من بريدك الوارد.",
+  "auth_login_page.confirmation_failed": "تعذّر تأكيد البريد. افتح أحدث رابط في المتصفح الذي استخدمته للتسجيل أو سجّل الدخول إذا سبق تأكيد حسابك.",
   "auth_login_page.001": "كلمة المرور",
   "auth_login_page.002": "نسيت كلمة المرور؟",
   "auth_login_page.003": "إنشاء حساب",

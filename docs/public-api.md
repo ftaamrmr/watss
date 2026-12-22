@@ -374,17 +374,30 @@ const ok = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(v1));
 
 ### Delivery semantics
 
-Delivery is **best-effort**: a single attempt per event with a short
-timeout, and **redirects are not followed**. `message.status_updated`
-covers messages wacrm stores (inbox + API sends), not broadcast-only
-sends, and — because providers re-send and re-order status callbacks —
-the same status may arrive more than once or out of order; **dedupe on
-`id` and don't assume ordering**. Each consecutive failure increments
-`failure_count`; after enough consecutive failures the endpoint is
-auto-disabled (`is_active: false`) — re-enable it with `PATCH` (which
-resets the counter). Durable retry-with-backoff (a delivery queue) is a
-future enhancement; today, treat missed deliveries as possible and
-reconcile with the read endpoints when it matters.
+Migration 053 creates one job per active, subscribed destination in the
+transaction recording the event. The app attempts immediate delivery. A
+scheduled worker recovers abandoned jobs and retries failures. Each HTTP
+request has a five-second timeout and redirects are not followed.
+`message.status_updated` covers inbox and API messages, excluding
+broadcast-only sends.
+
+Deduplicate by the **payload id**, not the endpoint header. The body
+keeps the same ID across attempts, while each attempt signs the body
+with a fresh timestamp. A worker crash after HTTP success can result in
+a duplicate. Delivery order and eventual success are not guaranteed.
+Return a 2xx response after durably accepting an event.
+
+There are five attempts including the first. Ordinary failures wait
+at least 1, 2, 4 and 8 minutes respectively. A lost lease becomes
+recoverable after 90 seconds. Failed jobs stop after the last attempt.
+Successful jobs are deleted immediately. The scheduled worker removes
+remaining jobs older than seven days. Fifteen consecutive failures
+disable an endpoint. Disabling it, changing its URL, or unsubscribing
+from an event cancels the affected queued deliveries. Already in-flight
+requests may complete. Reconcile missed events through the read API.
+
+Operators must [schedule the worker](webhook-worker.md) for retries
+and cleanup.
 
 **Target restrictions (SSRF).** The `url` must be `https://` and must
 resolve to a public address — requests to `localhost`, private/RFC1918
