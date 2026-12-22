@@ -1,12 +1,8 @@
 // ============================================================
 // Outbound webhook event vocabulary — pure, no I/O.
 //
-// An endpoint subscribes to one or more of these. Adding an event is
-// one entry here plus a `dispatchWebhookEvent` call at the source of
-// the event (the DB stores subscriptions as a free `text[]`, so no
-// migration is needed — same model as API scopes).
-// ============================================================
-
+// New events need a transactional enqueue operation (migration 053)
+// and may use dispatchWebhookEvent to drain the job immediately.
 export const WEBHOOK_EVENTS = [
   'message.received', // an inbound WhatsApp message landed
   'message.status_updated', // a sent message advanced (sent/delivered/read)
