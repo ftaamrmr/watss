@@ -96,9 +96,15 @@ test('unsigned provider events are rejected before processing', async ({
   }
 });
 
-test('expired signup links offer sign-in while keeping the invitation', async ({ page }) => {
+test('expired signup links offer sign-in while keeping the invitation', async ({
+  page,
+}) => {
   const token = 't'.repeat(43);
   await page.goto('/auth/confirm?error=expired&invite=' + token);
-  await expect(page.getByRole('alert')).toContainText('تعذّر تأكيد البريد');
-  await expect(page.locator('a[href="/signup?invite=' + token + '"]')).toBeVisible();
+  await expect(page.locator('form').getByRole('alert')).toContainText(
+    'تعذّر تأكيد البريد'
+  );
+  await expect(
+    page.locator('a[href="/signup?invite=' + token + '"]')
+  ).toBeVisible();
 });
