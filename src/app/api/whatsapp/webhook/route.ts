@@ -1,7 +1,8 @@
+import { notifySent } from '@/lib/whatsapp/status-notifications'
 import { NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
-import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
+import { getMediaUrl } from '@/lib/whatsapp/meta-api'
 import { normalizePhone } from '@/lib/whatsapp/phone-utils'
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
@@ -238,17 +239,8 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
 
       const value = change.value
 
-      // Handle status updates
-      if (value.statuses) {
-        for (const status of value.statuses) {
-          await handleStatusUpdate(status)
-        }
-      }
-
-      // Handle incoming messages
-      if (!value.messages || !value.contacts) continue
-
-      const phoneNumberId = value.metadata.phone_number_id
+      const phoneNumberId = value.metadata?.phone_number_id
+      if (!phoneNumberId || (!value.statuses?.length && !value.messages?.length)) continue
 
       // Find user's config by phone_number_id. `.single()` returns
       // PGRST116 for both 0 rows AND ≥2 rows — distinguish them so
@@ -287,6 +279,12 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
 
       const config = configRows[0]
 
+      if (!config.account_id) continue
+      for (const status of value.statuses ?? []) {
+        await handleStatusUpdate(config.account_id, status)
+      }
+
+      if (!value.messages?.length || !value.contacts?.length) continue
       const decryptedAccessToken = decrypt(config.access_token)
 
       for (let i = 0; i < value.messages.length; i++) {
@@ -352,24 +350,43 @@ function isValidStatusTransition(current: string, incoming: string): boolean {
   return ii > ci
 }
 
-async function handleStatusUpdate(status: {
+async function handleStatusUpdate(accountId: string, status: {
   id: string
   status: string
   timestamp: string
   recipient_id: string
 }) {
-  // 1) Mirror onto messages (legacy behavior) — Meta's status values
-  //    already match the CHECK constraint on messages.status. No
-  //    `.select()`: message_id is NOT unique (migration 009 — Meta ids
-  //    repeat across numbers), so this updates 0..N rows and must not
-  //    assume a single row.
-  const { error: msgErr } = await supabaseAdmin()
+  // Meta IDs can repeat across numbers. Resolve the parent account
+  // before writing through the service-role client. Fail closed on duplicates.
+  if (!['sent', 'delivered', 'read', 'failed'].includes(status.status)) return
+  // Recheck allowed predecessors at write time so concurrent events
+  // cannot undo a read or drop a read racing with delivery.
+  const predecessors = RECIPIENT_STATUS_LADDER.filter(current =>
+    isValidStatusTransition(current, status.status)
+  )
+  const { data: message, error: lookupError } = await supabaseAdmin()
     .from('messages')
-    .update({ status: status.status })
+    .select('id, conversation_id, status, conversations!inner(account_id)')
     .eq('message_id', status.id)
+    .eq('conversations.account_id', accountId)
+    .maybeSingle()
 
-  if (msgErr) {
-    console.error('Error updating message status:', msgErr)
+  let updated = false
+  if (lookupError) {
+    console.error('Error fetching message status:', lookupError)
+  } else if (message && isValidStatusTransition(
+    message.status === 'sending' ? 'pending' : message.status, status.status
+  )) {
+    const { data, error } = await supabaseAdmin()
+      .from('messages')
+      .update({ status: status.status })
+      .eq('id', message.id)
+      .eq('conversation_id', message.conversation_id)
+      .in('status', ['sending', ...predecessors.filter(s => s !== 'pending')])
+      .select('id')
+      .maybeSingle()
+    if (error) console.error('Error updating message status:', error)
+    updated = !!data && !error
   }
 
   // Webhook fan-out for this status change happens at the END of this
@@ -384,7 +401,8 @@ async function handleStatusUpdate(status: {
 
   const { data: recipient, error: recFetchErr } = await supabaseAdmin()
     .from('broadcast_recipients')
-    .select('id, status')
+    .select('id, status, broadcast_id, broadcasts!inner(account_id)')
+    .eq('broadcasts.account_id', accountId)
     .eq('whatsapp_message_id', status.id)
     .maybeSingle()
 
@@ -405,38 +423,22 @@ async function handleStatusUpdate(status: {
       .from('broadcast_recipients')
       .update(update)
       .eq('id', recipient.id)
+      .eq('broadcast_id', recipient.broadcast_id)
+      .in('status', predecessors)
 
     if (recUpdateErr) {
       console.error('Error updating broadcast recipient status:', recUpdateErr)
     }
   }
 
-  // 3) Webhook fan-out for messages we store (inbox / API sends).
-  //    Runs last so a slow subscriber can't delay the mirrors above.
-  //    Bounded to one row (message_id isn't unique) purely to resolve
-  //    the owning account for delivery.
-  const { data: msgRow } = await supabaseAdmin()
-    .from('messages')
-    .select('conversation_id, conversations(account_id)')
-    .eq('message_id', status.id)
-    .limit(1)
-    .maybeSingle()
-
-  if (msgRow) {
-    const conv = msgRow.conversations as { account_id: string } | null
-    const accountId = conv?.account_id
-    if (accountId) {
-      await dispatchWebhookEvent(
-        supabaseAdmin(),
-        accountId,
-        'message.status_updated',
-        {
-          whatsapp_message_id: status.id,
-          conversation_id: msgRow.conversation_id,
-          status: status.status,
-        }
-      )
-    }
+  if (status.status === 'sent') {
+    await notifySent(accountId, status.id, true)
+  } else if (updated) {
+    await dispatchWebhookEvent(supabaseAdmin(), accountId, 'message.status_updated', {
+      whatsapp_message_id: status.id,
+      conversation_id: message.conversation_id,
+      status: status.status,
+    })
   }
 }
 

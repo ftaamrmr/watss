@@ -1,3 +1,5 @@
+import { riyadhMinutes } from '@/lib/riyadh-time'
+import { DEFAULT_CURRENCY } from '@/lib/currency'
 import type {
   Automation,
   AutomationLogStepResult,
@@ -502,7 +504,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       // Match the account's configured default currency rather than
       // the static `deals.currency` DB default — keeps automation-
       // created deals consistent with the one-currency-per-account
-      // rule (issue #218). Fall back to USD if the row is somehow
+      // rule (issue #218). Fall back to the app currency if the row is somehow
       // missing the value (pre-021 forks).
       const { data: acct } = await db
         .from('accounts')
@@ -518,7 +520,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         contact_id: args.contactId,
         title: interpolate(cfg.title, args),
         value: cfg.value ?? 0,
-        currency: acct?.default_currency ?? 'USD',
+        currency: acct?.default_currency ?? DEFAULT_CURRENCY,
         status: 'open',
       })
       return 'deal created'
@@ -628,8 +630,7 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
       // (supports over-midnight ranges like "18:00-09:00").
       const [from, to] = (cfg.operand ?? '').split('-')
       if (!from || !to) return false
-      const now = new Date()
-      const mins = now.getHours() * 60 + now.getMinutes()
+      const mins = riyadhMinutes(new Date())
       const parse = (s: string) => {
         const [h, m] = s.split(':').map(Number)
         return (h || 0) * 60 + (m || 0)

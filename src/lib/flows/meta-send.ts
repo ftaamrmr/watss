@@ -1,3 +1,4 @@
+import { notifySent } from '@/lib/whatsapp/status-notifications'
 import {
   sendInteractiveButtons,
   sendInteractiveList,
@@ -137,6 +138,8 @@ export async function engineSendText(
     throw new Error(`sent to Meta but DB insert failed: ${msgErr.message}`)
   }
 
+  await notifySent(args.accountId, waMessageId, false)
+
   await db
     .from('conversations')
     .update({
@@ -256,6 +259,8 @@ export async function engineSendMedia(
   if (msgErr) {
     throw new Error(`sent to Meta but DB insert failed: ${msgErr.message}`)
   }
+
+  await notifySent(args.accountId, waMessageId, false)
 
   await db
     .from('conversations')
@@ -431,6 +436,8 @@ async function sendInteractiveViaMeta(
   if (msgErr) {
     throw new Error(`sent to Meta but DB insert failed: ${msgErr.message}`)
   }
+
+  await notifySent(input.accountId, waMessageId, false)
 
   await db
     .from('conversations')
