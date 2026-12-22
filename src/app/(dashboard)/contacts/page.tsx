@@ -118,7 +118,7 @@ export default function ContactsPage() {
     }
   }, [supabase]);
 
-  // eslint-disable-next-line react-hooks/preserve-manual-memoization -- stable i18n t dep; behaviour unchanged
+
   const fetchContacts = useCallback(async () => {
     const seq = ++fetchSeq.current;
     setLoading(true);
@@ -208,7 +208,7 @@ export default function ContactsPage() {
 
     setContacts(enriched);
     setLoading(false);
-  }, [supabase, page, search, selectedTagIds, tagsMap]);
+  }, [t, supabase, page, search, selectedTagIds, tagsMap]);
 
   // Load-once-on-mount-ish data fetches. Each setter inside runs
   // inside an async promise completion (Supabase await), not

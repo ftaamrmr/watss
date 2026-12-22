@@ -213,7 +213,6 @@ function useResources(): AutomationResources {
 }
 
 function ResourcesProvider({ children }: { children: ReactNode }) {
-  const { t } = useT();
   const [tags, setTags] = useState<TagRecord[]>([])
   const [members, setMembers] = useState<AccountMember[]>([])
   const [templates, setTemplates] = useState<MessageTemplate[]>([])
@@ -933,7 +932,6 @@ interface StepListProps {
 }
 
 function StepList(props: StepListProps) {
-  const { t } = useT();
   const { steps, parentPath, ...rest } = props
   const parentScope: ParentScope =
     parentPath.length === 0
@@ -1124,7 +1122,6 @@ function BranchColumn({
   color: string
   children: React.ReactNode
 }) {
-  const { t } = useT();
   return (
     <div className="flex flex-col items-center">
       <div className={cn("mb-2 text-[11px] font-semibold uppercase", color)}>{label}</div>
@@ -1380,7 +1377,6 @@ function FieldBlock({
   label: string
   children: React.ReactNode
 }) {
-  const { t } = useT();
   return (
     <div className="mb-2 last:mb-0">
       <label className="mb-1 block text-xs font-medium text-muted-foreground">{label}</label>

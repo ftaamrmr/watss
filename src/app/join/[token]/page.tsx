@@ -165,7 +165,7 @@ export default function JoinPage() {
     };
   }, [token]);
 
-  // eslint-disable-next-line react-hooks/preserve-manual-memoization -- stable i18n t dep; behaviour unchanged
+
   const handleAccept = useCallback(async () => {
     if (!token) return;
     setAccepting(true);
@@ -203,9 +203,9 @@ export default function JoinPage() {
       toast.error(t("join_token_page.011"));
       setAccepting(false);
     }
-  }, [token]);
+  }, [t, token]);
 
-  // eslint-disable-next-line react-hooks/preserve-manual-memoization -- stable i18n t dep; behaviour unchanged
+
   const handleSignOutAndRetry = useCallback(async () => {
     setSigningOut(true);
     try {
@@ -219,7 +219,7 @@ export default function JoinPage() {
       toast.error(t("join_token_page.012"));
       setSigningOut(false);
     }
-  }, []);
+  }, [t]);
 
   // ----- Loading state (peek pending OR auth not yet resolved) -----
   if (peek === null || authedUserId === undefined) {

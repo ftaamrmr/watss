@@ -49,7 +49,6 @@ interface StatCardProps {
 }
 
 function StatCard({ label, value, total, icon, color }: StatCardProps) {
-  const { t } = useT();
   const pct = total > 0 ? Math.round((value / total) * 100) : 0;
   return (
     <div className="rounded-xl border border-border bg-card p-4">
@@ -77,7 +76,6 @@ interface FunnelStep {
  * always render a full bar at the top and proportional tails.
  */
 function FunnelChart({ steps }: { steps: FunnelStep[] }) {
-  const { t } = useT();
   const max = Math.max(...steps.map((s) => s.value), 1);
   return (
     <div className="rounded-xl border border-border bg-card p-4">

@@ -95,7 +95,6 @@ const STATUS_META: Record<
 };
 
 export default function FlowRunsPage() {
-  const { t } = useT();
   const router = useRouter();
   const params = useParams<{ id: string }>();
 
@@ -301,7 +300,6 @@ const EVENT_COLOR: Record<string, string> = {
 };
 
 function EventLine({ ev }: { ev: EventRow }) {
-  const { t } = useT();
   const cls = EVENT_COLOR[ev.event_type] ?? "text-muted-foreground";
   return (
     <div className="flex items-start gap-2 rounded-md px-2 py-1 text-xs">

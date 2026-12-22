@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { CheckCircle2, Loader2 } from 'lucide-react';
 
-import { T, useT, LOCALE_COOKIE, dirOf } from '@/i18n/provider';
+import { T, useT, LOCALE_COOKIE } from '@/i18n/provider';
 import { Button } from '@/components/ui/button';
 
 /**

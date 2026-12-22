@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useEffectEvent } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { toast } from 'sonner';
@@ -22,7 +22,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
 import { Loader2, AlertTriangle } from 'lucide-react';
 
 import { T, useT } from "@/i18n/provider";
@@ -69,15 +68,21 @@ export function ContactForm({
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [loadingTags, setLoadingTags] = useState(false);
 
+  // Snapshot the initial selection on open without overwriting edits on a parent render.
+  const initializeTags = useEffectEvent(() => {
+    setSelectedTagIds(contactTags.map((ct) => ct.tag_id));
+    void fetchTags();
+  });
+
   useEffect(() => {
     if (open) {
       setName(contact?.name ?? '');
       setPhone(contact?.phone ?? '');
       setEmail(contact?.email ?? '');
       setCompany(contact?.company ?? '');
-      setSelectedTagIds(contactTags.map((ct) => ct.tag_id));
+      initializeTags();
       setDupMatch(null);
-      fetchTags();
+
     }
   }, [open, contact]);
 

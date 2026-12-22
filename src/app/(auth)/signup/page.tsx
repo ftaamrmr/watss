@@ -20,7 +20,6 @@ import { T, useT } from "@/i18n/provider";
 // `useSearchParams` opts the component out of static prerendering
 // unless wrapped in Suspense — same pattern as /login.
 export default function SignupPage() {
-  const { t } = useT();
   return (
     <Suspense fallback={null}>
       <SignupPageInner />

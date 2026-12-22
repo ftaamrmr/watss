@@ -356,7 +356,7 @@ export function FlowEditorProvider({
     } finally {
       setSaving(false);
     }
-  }, [initialFlow.id, state]);
+  }, [t, initialFlow.id, state]);
 
   // ---- Activate / Pause / Archive ----
   const setStatus = useCallback(
@@ -397,7 +397,7 @@ export function FlowEditorProvider({
         setActivating(false);
       }
     },
-    [canActivate, save, initialFlow.id],
+    [t, canActivate, save, initialFlow.id],
   );
 
   // ---- Delete ----
@@ -416,7 +416,7 @@ export function FlowEditorProvider({
       const msg = err instanceof Error ? err.message: t("flows_flow_editor_state.004");
       toast.error(msg);
     }
-  }, [initialFlow.id, router, state.name]);
+  }, [t, initialFlow.id, router, state.name]);
 
   // ---- Node mutations ----
   const updateNode = useCallback(
@@ -497,7 +497,7 @@ export function FlowEditorProvider({
       });
       return createdKey;
     },
-    [setState],
+    [t, setState],
   );
 
   const removeNode = useCallback(

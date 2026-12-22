@@ -148,7 +148,6 @@ function Metric({
   value: string;
   tooltip: string;
 }) {
-  const { t } = useT();
   return (
     <div className="rounded-lg bg-muted/50 p-3">
       <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">

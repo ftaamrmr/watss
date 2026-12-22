@@ -1,5 +1,6 @@
 "use client";
 
+import NextImage from "next/image";
 import { useState, useEffect, useCallback } from "react";
 import { cn } from "@/lib/utils";
 import { displayChatMediaUrl } from "@/lib/storage/chat-media";
@@ -30,7 +31,6 @@ interface MessageBubbleProps {
 }
 
 function StatusIcon({ status }: { status: Message["status"] }) {
-  const { t } = useT();
   switch (status) {
     case "sending":
       return <Clock className="h-3 w-3 text-muted-foreground" />;
@@ -48,7 +48,6 @@ function StatusIcon({ status }: { status: Message["status"] }) {
 }
 
 function MediaUnavailable({ label }: { label: string }) {
-  const { t } = useT();
   return (
     <div className="flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
       <ImageOff className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -58,7 +57,6 @@ function MediaUnavailable({ label }: { label: string }) {
 }
 
 function MediaImage({ url, alt }: { url: string; alt: string }) {
-  const { t } = useT();
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -112,7 +110,7 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
   }
 
   return (
-    <img
+    <NextImage unoptimized width={240} height={240}
       src={src ?? ""}
       alt={alt}
       className="max-h-64 max-w-60 rounded-lg object-cover"
@@ -251,7 +249,6 @@ export function MessageBubble({
   currentUserId,
   onToggleReaction,
 }: MessageBubbleProps) {
-  const { t } = useT();
   const isAgent = message.sender_type === "agent" || message.sender_type === "bot";
   const time = format(new Date(message.created_at), "HH:mm");
 

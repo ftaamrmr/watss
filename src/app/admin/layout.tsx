@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation"
 
 import { createClient } from "@/lib/supabase/server"
-import { isPlatformAdmin } from "@/lib/admin"
+import { isPlatformAdmin, verifiedOperatorSession } from "@/lib/admin"
 
 // /admin — platform-operator area. Server-side gate: non platform
 // admins never see the shell. Every /api/admin/* route re-checks
@@ -16,6 +16,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (!user) redirect("/login")
 
   if (!(await isPlatformAdmin(user.id))) redirect("/dashboard")
+  if (!(await verifiedOperatorSession(supabase))) redirect("/operator-verify")
 
   return <>{children}</>
 }

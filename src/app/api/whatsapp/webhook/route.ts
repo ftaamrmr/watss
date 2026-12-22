@@ -1,4 +1,4 @@
-import { notifySent } from '@/lib/whatsapp/status-notifications'
+import { reconcileWhatsAppStatus } from '@/lib/whatsapp/status-notifications'
 import { NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
@@ -281,7 +281,7 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
 
       if (!config.account_id) continue
       for (const status of value.statuses ?? []) {
-        await handleStatusUpdate(config.account_id, status)
+        await reconcileWhatsAppStatus(config.account_id, status.id, status)
       }
 
       if (!value.messages?.length || !value.contacts?.length) continue
@@ -305,140 +305,6 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
         )
       }
     }
-  }
-}
-
-// The happy-path status ladder — pending → sent → delivered → read →
-// replied. Webhook replays must never regress a recipient back down
-// this ladder.
-//
-// `failed` is NOT on this ladder. It's a terminal side branch that is
-// only valid from the early states (pending / sent) — once Meta has
-// delivered or the user has read or replied, a later "failed" status
-// event is a bug in Meta's pipeline or a spoof attempt and must be
-// ignored.
-const RECIPIENT_STATUS_LADDER = [
-  'pending',
-  'sent',
-  'delivered',
-  'read',
-  'replied',
-] as const
-
-function ladderLevel(s: string): number {
-  const idx = (RECIPIENT_STATUS_LADDER as readonly string[]).indexOf(s)
-  return idx < 0 ? -1 : idx
-}
-
-/**
- * Can a recipient transition from `current` to `incoming`?
- *   - Along the ladder, only forward moves are allowed.
- *   - `failed` is accepted only from `pending` or `sent`; it's refused
- *     once the recipient has reached any of the success states.
- */
-function isValidStatusTransition(current: string, incoming: string): boolean {
-  if (incoming === 'failed') {
-    return current === 'pending' || current === 'sent'
-  }
-  if (current === 'failed') {
-    return false // failed is terminal
-  }
-  const ci = ladderLevel(current)
-  const ii = ladderLevel(incoming)
-  if (ii < 0) return false // unknown incoming status
-  if (ci < 0) return true // unknown current — accept anything on the ladder
-  return ii > ci
-}
-
-async function handleStatusUpdate(accountId: string, status: {
-  id: string
-  status: string
-  timestamp: string
-  recipient_id: string
-}) {
-  // Meta IDs can repeat across numbers. Resolve the parent account
-  // before writing through the service-role client. Fail closed on duplicates.
-  if (!['sent', 'delivered', 'read', 'failed'].includes(status.status)) return
-  // Recheck allowed predecessors at write time so concurrent events
-  // cannot undo a read or drop a read racing with delivery.
-  const predecessors = RECIPIENT_STATUS_LADDER.filter(current =>
-    isValidStatusTransition(current, status.status)
-  )
-  const { data: message, error: lookupError } = await supabaseAdmin()
-    .from('messages')
-    .select('id, conversation_id, status, conversations!inner(account_id)')
-    .eq('message_id', status.id)
-    .eq('conversations.account_id', accountId)
-    .maybeSingle()
-
-  let updated = false
-  if (lookupError) {
-    console.error('Error fetching message status:', lookupError)
-  } else if (message && isValidStatusTransition(
-    message.status === 'sending' ? 'pending' : message.status, status.status
-  )) {
-    const { data, error } = await supabaseAdmin()
-      .from('messages')
-      .update({ status: status.status })
-      .eq('id', message.id)
-      .eq('conversation_id', message.conversation_id)
-      .in('status', ['sending', ...predecessors.filter(s => s !== 'pending')])
-      .select('id')
-      .maybeSingle()
-    if (error) console.error('Error updating message status:', error)
-    updated = !!data && !error
-  }
-
-  // Webhook fan-out for this status change happens at the END of this
-  // handler (after the broadcast mirror below), so a slow subscriber
-  // endpoint can't delay the broadcast_recipients update.
-
-  // 2) Mirror onto broadcast_recipients via whatsapp_message_id
-  //    (added in migration 003). The aggregate trigger on
-  //    broadcast_recipients re-derives the parent broadcast's
-  //    sent/delivered/read/failed counts automatically.
-  const tsIso = new Date(parseInt(status.timestamp) * 1000).toISOString()
-
-  const { data: recipient, error: recFetchErr } = await supabaseAdmin()
-    .from('broadcast_recipients')
-    .select('id, status, broadcast_id, broadcasts!inner(account_id)')
-    .eq('broadcasts.account_id', accountId)
-    .eq('whatsapp_message_id', status.id)
-    .maybeSingle()
-
-  if (recFetchErr) {
-    console.error('Error fetching broadcast recipient:', recFetchErr)
-  } else if (
-    recipient &&
-    // Guard transitions — forward-only on the success ladder, and
-    // `failed` only from pre-delivered states.
-    isValidStatusTransition(recipient.status, status.status)
-  ) {
-    const update: Record<string, unknown> = { status: status.status }
-    if (status.status === 'sent' && !('sent_at' in update)) update.sent_at = tsIso
-    if (status.status === 'delivered') update.delivered_at = tsIso
-    if (status.status === 'read') update.read_at = tsIso
-
-    const { error: recUpdateErr } = await supabaseAdmin()
-      .from('broadcast_recipients')
-      .update(update)
-      .eq('id', recipient.id)
-      .eq('broadcast_id', recipient.broadcast_id)
-      .in('status', predecessors)
-
-    if (recUpdateErr) {
-      console.error('Error updating broadcast recipient status:', recUpdateErr)
-    }
-  }
-
-  if (status.status === 'sent') {
-    await notifySent(accountId, status.id, true)
-  } else if (updated) {
-    await dispatchWebhookEvent(supabaseAdmin(), accountId, 'message.status_updated', {
-      whatsapp_message_id: status.id,
-      conversation_id: message.conversation_id,
-      status: status.status,
-    })
   }
 }
 

@@ -143,4 +143,53 @@ begin
       then raise exception 'duplicate notification'; end if;
   end loop;
 end $$;
+
+-- Signed receipts may arrive before either an inbox or a campaign write.
+do $$
+declare
+  a record;
+  b record;
+  events text[];
+  seen_at timestamptz := '2026-02-01 12:00+00';
+begin
+  if has_function_privilege('authenticated','public.reconcile_whatsapp_status(uuid,text,text,timestamptz)','EXECUTE')
+    or has_function_privilege('anon','public.reconcile_whatsapp_status(uuid,text,text,timestamptz)','EXECUTE')
+    or has_table_privilege('authenticated','public.whatsapp_pending_receipts','SELECT')
+    then raise exception 'untrusted account can access receipt records'; end if;
+  select * into a from profiles order by user_id limit 1;
+  select * into b from profiles where account_id<>a.account_id limit 1;
+  perform public.reconcile_whatsapp_status(a.account_id,'early','sent',seen_at);
+  perform public.reconcile_whatsapp_status(a.account_id,'early','delivered',seen_at);
+  perform public.reconcile_whatsapp_status(a.account_id,'early','delivered',seen_at);
+  perform public.reconcile_whatsapp_status(a.account_id,'early','read',seen_at);
+  insert into messages(conversation_id,sender_type,message_id,status,content_text)
+    select user_id,'bot','early','sent','test' from profiles;
+  if exists(select from public.reconcile_whatsapp_status(b.account_id,'early',null,null))
+    then raise exception 'cross-tenant receipt claim'; end if;
+  select array_agg(status) into events from public.reconcile_whatsapp_status(a.account_id,'early',null,null);
+  if events is distinct from array['sent','delivered','read']
+    then raise exception 'early status replay mismatch %',events; end if;
+  perform public.reconcile_whatsapp_status(a.account_id,'early','failed',seen_at);
+  perform public.reconcile_whatsapp_status(a.account_id,'early','delivered',seen_at);
+  if exists(select from public.reconcile_whatsapp_status(a.account_id,'early','read',seen_at))
+    or not exists(select from messages where conversation_id=a.user_id and message_id='early' and status='read')
+    or not exists(select from messages where conversation_id=b.user_id and message_id='early' and status='sent')
+    then raise exception 'regressed, repeated or misrouted status'; end if;
+  select array_agg(status) into events from public.reconcile_whatsapp_status(b.account_id,'early','failed',seen_at);
+  if events is distinct from array['failed'] or exists(select from public.reconcile_whatsapp_status(b.account_id,'early','read',seen_at))
+    then raise exception 'failure not terminal'; end if;
+  perform public.reconcile_whatsapp_status(a.account_id,'campaign','read',seen_at);
+  insert into broadcasts(user_id,account_id,name,template_name,status)
+    select user_id,account_id,'early campaign','template','sending' from profiles;
+  insert into broadcast_recipients(broadcast_id,account_id,contact_id,status,whatsapp_message_id)
+    select bc.id,bc.account_id,bc.user_id,'sent','campaign' from broadcasts bc where name='early campaign';
+  perform public.reconcile_whatsapp_status(b.account_id,'campaign',null,null);
+  perform public.reconcile_whatsapp_status(a.account_id,'campaign',null,null);
+  perform public.reconcile_whatsapp_status(a.account_id,'campaign','delivered',seen_at);
+  if not exists(select from broadcast_recipients where account_id=a.account_id and whatsapp_message_id='campaign' and status='read' and read_at=seen_at)
+    or not exists(select from broadcast_recipients where account_id=b.account_id and whatsapp_message_id='campaign' and status='sent')
+    then raise exception 'incorrect campaign receipt'; end if;
+  if exists(select from public.whatsapp_pending_receipts)
+    then raise exception 'matched receipts remain queued'; end if;
+end $$;
 rollback;

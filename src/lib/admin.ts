@@ -35,6 +35,7 @@ export async function isPlatformAdmin(userId: string, client?: SupabaseClient): 
 export async function requirePlatformAdmin(): Promise<{ userId: string; supabase: SupabaseClient }> {
   const ctx = await getCurrentAccount()
   if (!(await isPlatformAdmin(ctx.userId))) throw new NotPlatformAdminError()
+  if (!(await verifiedOperatorSession(ctx.supabase))) throw new NotPlatformAdminError()
   return { userId: ctx.userId, supabase: ctx.supabase }
 }
 
@@ -43,4 +44,9 @@ export function toAdminErrorResponse(err: unknown): NextResponse {
     return NextResponse.json({ error: err.message }, { status: err.status })
   }
   return toErrorResponse(err)
+}
+
+export async function verifiedOperatorSession(client: SupabaseClient): Promise<boolean> {
+  const { data, error } = await client.auth.mfa.getAuthenticatorAssuranceLevel()
+  return !error && data?.currentLevel === "aal2"
 }

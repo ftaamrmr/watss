@@ -41,7 +41,6 @@ function RateCell({
   /** Tailwind bg class for the fill, e.g. "bg-primary" */
   color: string;
 }) {
-  const { t } = useT();
   const pct = percent(value, total);
   return (
     <div className="flex items-center gap-2">

@@ -109,7 +109,7 @@ export default function PipelinesPage() {
     [supabase],
   );
 
-  // eslint-disable-next-line react-hooks/preserve-manual-memoization -- stable i18n t dep; behaviour unchanged
+
   const seedDefaultPipeline = useCallback(async (): Promise<Pipeline | null> => {
     const {
       data: { session },
@@ -139,7 +139,7 @@ export default function PipelinesPage() {
     await supabase.from("pipeline_stages").insert(stagesPayload);
 
     return pipeline as Pipeline;
-  }, [supabase, accountId]);
+  }, [t, supabase, accountId]);
 
   // Initial load + seed-if-empty
   useEffect(() => {
@@ -215,7 +215,7 @@ export default function PipelinesPage() {
   }, [loadDeals, selectedPipelineId]);
 
   const handleDealMoved = useCallback(
-    // eslint-disable-next-line react-hooks/preserve-manual-memoization -- stable i18n t dep; behaviour unchanged
+
     async (dealId: string, newStageId: string) => {
       // Optimistic update — board already animated; just persist.
       setDeals((prev) =>
@@ -230,7 +230,7 @@ export default function PipelinesPage() {
         refreshDeals();
       }
     },
-    [supabase, refreshDeals],
+    [t, supabase, refreshDeals],
   );
 
   const handleAddDeal = useCallback(
