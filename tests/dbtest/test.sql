@@ -121,4 +121,26 @@ begin
  if broadcast_usage<>1 then raise exception 'failed reservation leaked campaign quota: %',broadcast_usage; end if;
 end $$;
 reset role;
+-- A shared provider ID must yield one independent claim per merchant.
+do $$
+declare
+  r record;
+  early boolean;
+begin
+  if has_function_privilege('authenticated','public.claim_whatsapp_sent(uuid,text,boolean)','EXECUTE')
+    then raise exception 'receipt RPC exposed to clients'; end if;
+  for r in select account_id,user_id from profiles order by user_id loop
+    early := r.user_id::text like '1%';
+    if early and public.claim_whatsapp_sent(r.account_id,'shared',true) is not null
+      then raise exception 'early receipt claimed before persistence'; end if;
+    insert into messages(conversation_id,sender_type,message_id,status,content_text)
+      values(r.user_id,'agent','shared','sent','receipt test');
+    if not early and public.claim_whatsapp_sent(r.account_id,'shared',false) is not null
+      then raise exception 'send alone triggered receipt'; end if;
+    if public.claim_whatsapp_sent(r.account_id,'shared',not early) is distinct from r.user_id
+      then raise exception 'missing or misrouted receipt'; end if;
+    if public.claim_whatsapp_sent(r.account_id,'shared',true) is not null
+      then raise exception 'duplicate notification'; end if;
+  end loop;
+end $$;
 rollback;

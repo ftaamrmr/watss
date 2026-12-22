@@ -1,3 +1,4 @@
+import { notifySent } from '@/lib/whatsapp/status-notifications'
 // ============================================================
 // Outbound message send — the core that both the dashboard's
 // `/api/whatsapp/send` route and the public `/api/v1/messages`
@@ -432,6 +433,8 @@ export async function sendMessageToConversation(
       500
     );
   }
+
+  await notifySent(accountId, waMessageId, false);
 
   await db
     .from('conversations')

@@ -1,3 +1,4 @@
+import { riyadhMinutes } from '../riyadh-time';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DOW_SHORT_MON_FIRST,
@@ -10,19 +11,13 @@ import {
 
 describe("startOfLocalDay", () => {
   it("zeroes out the time of a given date", () => {
-    const d = new Date("2026-05-18T13:45:22.500");
+    const d = new Date("2026-05-18T13:45:22.500+03:00");
     const out = startOfLocalDay(d);
-    expect(out.getHours()).toBe(0);
-    expect(out.getMinutes()).toBe(0);
-    expect(out.getSeconds()).toBe(0);
-    expect(out.getMilliseconds()).toBe(0);
-    expect(out.getFullYear()).toBe(d.getFullYear());
-    expect(out.getMonth()).toBe(d.getMonth());
-    expect(out.getDate()).toBe(d.getDate());
+    expect(out.toISOString()).toBe("2026-05-17T21:00:00.000Z");
   });
 
   it("does not mutate the input", () => {
-    const d = new Date("2026-05-18T13:45:22.500");
+    const d = new Date("2026-05-18T13:45:22.500+03:00");
     const before = d.getTime();
     startOfLocalDay(d);
     expect(d.getTime()).toBe(before);
@@ -32,7 +27,7 @@ describe("startOfLocalDay", () => {
 describe("daysAgoStart", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-05-18T13:45:22"));
+    vi.setSystemTime(new Date("2026-05-18T13:45:22+03:00"));
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -40,46 +35,41 @@ describe("daysAgoStart", () => {
 
   it("returns midnight N days before today", () => {
     const out = daysAgoStart(3);
-    expect(out.getHours()).toBe(0);
-    expect(out.getDate()).toBe(15);
-    expect(out.getMonth()).toBe(4); // May
-    expect(out.getFullYear()).toBe(2026);
+    expect(out.toISOString()).toBe("2026-05-14T21:00:00.000Z");
   });
 
   it("daysAgoStart(0) is today at midnight", () => {
     const out = daysAgoStart(0);
-    expect(out.getDate()).toBe(18);
-    expect(out.getHours()).toBe(0);
+    expect(out.toISOString()).toBe("2026-05-17T21:00:00.000Z");
   });
 
   it("crosses month boundaries cleanly", () => {
-    vi.setSystemTime(new Date("2026-05-02T08:00:00"));
+    vi.setSystemTime(new Date("2026-05-02T08:00:00+03:00"));
     const out = daysAgoStart(5);
-    expect(out.getMonth()).toBe(3); // April (0-indexed)
-    expect(out.getDate()).toBe(27);
+    expect(out.toISOString()).toBe("2026-04-26T21:00:00.000Z");
   });
 });
 
 describe("localDayKey", () => {
   it("emits YYYY-MM-DD in local components", () => {
-    const d = new Date(2026, 0, 9, 23, 59); // Jan 9, locally
+    const d = new Date("2026-01-09T23:59:00+03:00"); // Jan 9, locally
     expect(localDayKey(d)).toBe("2026-01-09");
   });
 
   it("zero-pads month and day", () => {
-    const d = new Date(2026, 8, 5); // Sep 5
+    const d = new Date("2026-09-05T00:00:00+03:00"); // Sep 5
     expect(localDayKey(d)).toBe("2026-09-05");
   });
 
   it("accepts ISO strings as input", () => {
-    expect(localDayKey("2026-12-31T23:00:00")).toBe("2026-12-31");
+    expect(localDayKey("2026-12-31T23:00:00+03:00")).toBe("2026-12-31");
   });
 });
 
 describe("lastNDayKeys", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-05-18T08:30:00"));
+    vi.setSystemTime(new Date("2026-05-18T08:30:00+03:00"));
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -94,7 +84,7 @@ describe("lastNDayKeys", () => {
   });
 
   it("rolls back across a month boundary", () => {
-    vi.setSystemTime(new Date("2026-05-02T08:00:00"));
+    vi.setSystemTime(new Date("2026-05-02T08:00:00+03:00"));
     expect(lastNDayKeys(4)).toEqual([
       "2026-04-29",
       "2026-04-30",
@@ -120,4 +110,11 @@ describe("mondayIndex", () => {
       "Sun",
     );
   });
+});
+
+it('rolls reporting and automation clocks over at Riyadh midnight', () => {
+  const instant = new Date("2026-12-31T21:00:00Z");
+  expect(localDayKey(instant)).toBe("2027-01-01");
+  expect(riyadhMinutes(instant)).toBe(0);
+  expect(riyadhMinutes(new Date(instant.getTime() - 1))).toBe(1439);
 });
