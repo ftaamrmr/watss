@@ -132,7 +132,6 @@ function slotColor(nodeType: NodeType, slotId: string, fallback: string) {
 }
 
 function FlowNodeCard({ data, selected }: NodeProps) {
-  const { t } = useT();
   const { node, isEntry, isFlashed } = data as NodeData;
   const meta = NODE_META[node.node_type];
   const c = nodeColors(node.node_type);
@@ -261,7 +260,6 @@ const NODE_TYPES = { flow: FlowNodeCard };
  * useReactFlow() must be called inside a ReactFlowProvider.
  */
 export function FlowCanvas() {
-  const { t } = useT();
   return (
     <ReactFlowProvider>
       <FlowCanvasInner />
@@ -270,7 +268,6 @@ export function FlowCanvas() {
 }
 
 function FlowCanvasInner() {
-  const { t } = useT();
   const {
     state,
     setState,

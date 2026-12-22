@@ -62,7 +62,7 @@ export default function AutomationLogsPage({
       }
     }
     load()
-  }, [id])
+  }, [t, id])
 
   if (error) {
     return (
@@ -163,7 +163,6 @@ export default function AutomationLogsPage({
 }
 
 function StatusBadge({ status }: { status: AutomationLog["status"] }) {
-  const { t } = useT();
   const classes =
     status === "success"
       ? "border-primary/30 bg-primary/10 text-primary"
@@ -183,7 +182,6 @@ function StatusBadge({ status }: { status: AutomationLog["status"] }) {
 }
 
 function StepRow({ result }: { result: AutomationLogStepResult }) {
-  const { t } = useT();
   const ok = result.status === "success"
   return (
     <li className="flex items-start gap-2 text-xs">

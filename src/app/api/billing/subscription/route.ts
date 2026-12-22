@@ -1,3 +1,4 @@
+import { getPaymentProvider } from '@/lib/billing/provider'
 import { NextResponse } from "next/server"
 import { requireRole, toErrorResponse } from "@/lib/auth/account"
 import { getEntitlements } from "@/lib/entitlements"
@@ -34,7 +35,7 @@ export async function GET() {
     const entitlements = await getEntitlements(ctx.accountId)
     const usage = await getCurrentUsage(ctx.accountId)
 
-    return NextResponse.json({ subscription, plan, entitlements, usage })
+    return NextResponse.json({ subscription, plan, entitlements, usage, sandbox: getPaymentProvider().code === "moyasar_sandbox" })
   } catch (err) {
     return toErrorResponse(err)
   }

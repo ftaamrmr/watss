@@ -910,7 +910,7 @@ function SendMediaForm({
         setUploading(false);
       }
     },
-    [onUpdateConfig],
+    [t, onUpdateConfig],
   );
 
   const handleClear = () => {

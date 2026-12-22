@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { POST } from './route';
+import { notifySent } from '@/lib/whatsapp/status-notifications';
 
 const { from, dispatch, after, rpc } = vi.hoisted(() => ({
   from: vi.fn(),
@@ -12,63 +13,26 @@ vi.mock('next/server', async (original) => ({
   ...(await original<typeof import('next/server')>()),
   after,
 }));
-vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from, rpc }) }));
+vi.mock('@supabase/supabase-js', () => ({
+  createClient: () => ({ from, rpc }),
+}));
 vi.mock('@/lib/webhooks/deliver', () => ({ dispatchWebhookEvent: dispatch }));
 
-async function receive(phone: string, status = 'read', initial = 'sent') {
+async function receive(phone: string, status = 'read') {
   const accounts = ['A', 'B'];
-  const tables: Record<string, Record<string, string>[]> = {
-    whatsapp_config: accounts.map((account_id) => ({
-      account_id,
-      phone_number_id: account_id,
-    })),
-    messages: accounts.map((id) => ({
-      id,
-      message_id: 'shared',
-      conversation_id: id,
-      'conversations.account_id': id,
-      status: initial,
-    })),
-    broadcast_recipients: accounts.map((id) => ({
-      id,
-      whatsapp_message_id: 'shared',
-      broadcast_id: id,
-      'broadcasts.account_id': id,
-      status: initial,
-    })),
-  };
   from.mockImplementation((name: string) => {
-    let rows = tables[name];
-    let patch: Record<string, string> | undefined;
-    function result(single: boolean) {
-      if (patch) rows.forEach((row) => Object.assign(row, patch));
-      return {
-        data: single ? (rows.length === 1 ? { ...rows[0] } : null) : rows,
-        error: null,
-      };
-    }
+    if (name !== 'whatsapp_config') throw new Error('Unexpected client query');
     return {
-      select() {
-        return this;
-      },
-      eq(key: string, value: string) {
-        rows = rows.filter((row) => row[key] === value);
-        return this;
-      },
-      in(key: string, values: string[]) {
-        rows = rows.filter((row) => values.includes(row[key]));
-        return this;
-      },
-      update(value: Record<string, string>) {
-        patch = value;
-        return this;
-      },
-      maybeSingle() {
-        return result(true);
-      },
-      then(resolve: (value: unknown) => void) {
-        resolve(result(false));
-      },
+      select: () => ({
+        eq(key: string, filter: string) {
+          return {
+            data:
+              key === 'phone_number_id' && accounts.includes(filter)
+                ? [{ account_id: 'account-' + filter, phone_number_id: filter }]
+                : [],
+          };
+        },
+      }),
     };
   });
   const value = {
@@ -89,51 +53,75 @@ async function receive(phone: string, status = 'read', initial = 'sent') {
     })
   );
   expect(response.status).toBe(200);
-  await after.mock.calls[0][0]();
-  return [tables.messages, tables.broadcast_recipients].map((rows) =>
-    rows.map((row) => row.status)
-  );
+  await after.mock.calls.at(-1)![0]();
 }
 
-it('scopes shared Meta IDs and subscriber notifications to the receiving store', async () => {
-  expect(await receive('B')).toEqual([
-    ['sent', 'read'],
-    ['sent', 'read'],
-  ]);
-  expect(dispatch).toHaveBeenCalledExactlyOnceWith(
-    expect.anything(),
-    'B',
-    'message.status_updated',
-    expect.objectContaining({ conversation_id: 'B' })
-  );
-});
-it.each(['unknown', ''])('ignores unassigned numbers (%s)', async (phone) => {
-  expect(await receive(phone)).toEqual([
-    ['sent', 'sent'],
-    ['sent', 'sent'],
-  ]);
-  expect(dispatch).not.toHaveBeenCalled();
-});
-it.each(['delivered', 'failed', 'read'])(
-  'ignores late or duplicate %s after read',
+it.each(['sent', 'delivered', 'read', 'failed'])(
+  'uses the receiving number to scope %s and notify only the correct store',
   async (status) => {
-    expect(await receive('A', status, 'read')).toEqual([
-      ['read', 'read'],
-      ['read', 'read'],
-    ]);
-    expect(dispatch).not.toHaveBeenCalled();
+    rpc.mockResolvedValueOnce({
+      data: [{ conversation_id: 'conv-B', status }],
+    });
+    await receive('B', status);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('reconcile_whatsapp_status', {
+      p_account: 'account-B',
+      p_meta: 'shared',
+      p_status: status,
+      p_occurred_at: '2023-11-14T22:13:20.000Z',
+    });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      'account-B',
+      'message.status_updated',
+      { whatsapp_message_id: 'shared', conversation_id: 'conv-B', status }
+    );
   }
 );
 
-it('dispatches the first sent receipt even when the saved message starts as sent', async () => {
-  rpc.mockResolvedValueOnce({ data: 'B' }).mockResolvedValueOnce({ data: null });
-  await receive('B', 'sent');
-  await receive('B', 'sent');
-  expect(rpc).toHaveBeenCalledWith('claim_whatsapp_sent', {
-    p_account: 'B', p_meta: 'shared', p_received: true,
+it.each(['unknown', ''])('ignores unassigned numbers (%s)', async (phone) => {
+  await receive(phone);
+  expect(rpc).not.toHaveBeenCalled();
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+it('ignores statuses outside the accepted Meta lifecycle', async () => {
+  await receive('A', 'unrecognized');
+  expect(rpc).not.toHaveBeenCalled();
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+it('flushes early receipts in order when the outbound message commits', async () => {
+  rpc
+    .mockResolvedValueOnce({ data: [] })
+    .mockResolvedValueOnce({ data: [] })
+    .mockResolvedValueOnce({
+      data: [
+        { conversation_id: 'conv-B', status: 'delivered' },
+        { conversation_id: 'conv-B', status: 'read' },
+      ],
+    })
+    .mockResolvedValueOnce({ data: [] });
+  await receive('B', 'delivered');
+  await receive('B', 'read');
+  expect(dispatch).not.toHaveBeenCalled();
+  await notifySent('account-B', 'shared', false);
+  expect(rpc).toHaveBeenLastCalledWith('reconcile_whatsapp_status', {
+    p_account: 'account-B',
+    p_meta: 'shared',
+    p_status: null,
+    p_occurred_at: null,
   });
-  expect(dispatch).toHaveBeenCalledExactlyOnceWith(
-    expect.anything(), 'B', 'message.status_updated',
-    expect.objectContaining({ conversation_id: 'B', status: 'sent' })
-  );
+  await receive('B', 'read');
+  expect(dispatch.mock.calls.map((call) => call[3].status)).toEqual([
+    'delivered',
+    'read',
+  ]);
+});
+
+it('does not resend the message or emit an invented event on a database error', async () => {
+  rpc.mockResolvedValueOnce({ error: { message: 'database unavailable' } });
+  await expect(
+    notifySent('account-A', 'shared', false)
+  ).resolves.toBeUndefined();
+  expect(dispatch).not.toHaveBeenCalled();
 });

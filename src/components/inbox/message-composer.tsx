@@ -269,7 +269,7 @@ export function MessageComposer({
     } finally {
       setDrafting(false);
     }
-  }, [drafting, conversationId, adjustHeight]);
+  }, [t, drafting, conversationId, adjustHeight]);
 
   // Upload a captured file to chat-media and stage it as a draft.
   const stageUpload = useCallback(
@@ -294,7 +294,7 @@ export function MessageComposer({
         setBusy(false);
       }
     },
-    [removeStaged],
+    [t, removeStaged],
   );
 
   const handlePicked = useCallback(
@@ -331,7 +331,7 @@ export function MessageComposer({
         setBusy(false);
       }
     },
-    [removeStaged],
+    [t, removeStaged],
   );
 
   const startRecording = useCallback(async () => {
@@ -366,7 +366,7 @@ export function MessageComposer({
       recorderRef.current = null;
       toast.error(t("inbox_message_composer.012"));
     }
-  }, [inputsDisabled, busy, recording, finalizeRecording]);
+  }, [t, inputsDisabled, busy, recording, finalizeRecording]);
 
   const stopRecording = useCallback(() => {
     clearTimer();

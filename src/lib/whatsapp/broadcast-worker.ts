@@ -1,3 +1,4 @@
+import { reconcileWhatsAppStatus } from './status-notifications';
 import { billingAdmin } from '@/lib/billing/admin-client';
 import { assertWriteAccess } from '@/lib/entitlements';
 import { decrypt } from '@/lib/whatsapp/encryption';
@@ -147,6 +148,8 @@ async function deliverJob(job: DeliveryJob): Promise<void> {
     throw new Error(
       `Failed to persist accepted Meta send: ${updateError.message}`
     );
+
+  await reconcileWhatsAppStatus(job.account_id, messageId);
 
   const { data: completed, error: completeError } = await db.rpc(
     'complete_broadcast_delivery_job',

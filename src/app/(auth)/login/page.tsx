@@ -23,7 +23,6 @@ import { T, useT } from "@/i18n/provider";
 // (background, card frame) while the form hydrates with the query
 // string on the client.
 export default function LoginPage() {
-  const { t } = useT();
   return (
     <Suspense fallback={null}>
       <LoginPageInner />

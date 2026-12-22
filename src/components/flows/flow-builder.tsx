@@ -73,7 +73,6 @@ import { T, useT } from "@/i18n/provider";
 // ============================================================
 
 export function FlowBuilder() {
-  const { t } = useT();
   const {
     state,
     setState,
@@ -268,7 +267,6 @@ function TriggerPanel({
   setState: React.Dispatch<React.SetStateAction<BuilderState>>;
   triggerIssues: ValidationIssue[];
 }) {
-  const { t } = useT();
   return (
     <section className="border-border bg-card rounded-lg border p-4">
       <h2 className="text-foreground mb-3 text-sm font-semibold"><T k="automations_automation_builder.005" /></h2>

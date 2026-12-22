@@ -59,7 +59,6 @@ function PreviewCell({
   mono?: boolean;
   maxWidth?: string;
 }) {
-  const { t } = useT();
   return (
     <span
       className={cn(
@@ -81,7 +80,6 @@ function ImportPreviewTags({
   tagNames: string[];
   tagColorByKey: Map<string, string>;
 }) {
-  const { t } = useT();
   if (tagNames.length === 0) {
     return <span className="text-muted-foreground">—</span>;
   }
